@@ -72,3 +72,13 @@
   flex: 1 1 auto;
   min-height: 0;
 }
+
+.demo-picked,
+.demo-hint {
+  margin-left: 12px;
+}
+
+.demo-picked {
+  color: var(--demo-text, inherit);
+  font-weight: 600;
+}

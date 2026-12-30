@@ -1,5 +1,6 @@
 import type { PartKeyResolver } from '@mki-ng/m3d/data';
 import { cloneCameraSettings, DEFAULT_CAMERA_SETTINGS, type CameraSettings, type Vec3Like } from './camera-math';
+import { DEFAULT_OUTLINE_COLORS, type OutlineColors } from './outline-renderer';
 
 /** Viewer settings. Lengths are in world units unless a name says otherwise. */
 export interface ViewerConfig {
@@ -46,6 +47,18 @@ export interface ViewerConfig {
   millimetersPerUnit: number;
   /** Supplies the candidate key of a part; the part name is used when absent. */
   partKeyResolver?: PartKeyResolver;
+  /** Says whether a part can be clicked, by part key. Every part can when absent. */
+  partInteractiveCheck?: (partKey: string) => boolean;
+  /** Least time between two hover tests, in milliseconds. */
+  hoverThrottleMs: number;
+  /** A press that moves less than this many CSS pixels before release is a click. */
+  clickMoveThresholdPx: number;
+  outlineColors: OutlineColors;
+  /** Outline width in CSS pixels. */
+  outlineWidthPx: number;
+  hideUnselectedInitially: boolean;
+  /** Shown when the user tries to switch parts while a material is loading. */
+  materialLoadingMessage: string;
 }
 
 export const DEFAULT_VIEWER_CONFIG: Readonly<ViewerConfig> = Object.freeze({
@@ -75,11 +88,22 @@ export const DEFAULT_VIEWER_CONFIG: Readonly<ViewerConfig> = Object.freeze({
   gridInitialHeight: -1,
   gridLiftRatio: 0.001,
   millimetersPerUnit: 25,
+  hoverThrottleMs: 80,
+  clickMoveThresholdPx: 10,
+  outlineColors: DEFAULT_OUTLINE_COLORS as OutlineColors,
+  outlineWidthPx: 2,
+  hideUnselectedInitially: false,
+  materialLoadingMessage: 'The material is still loading. Wait a moment before switching parts.',
 });
 
 export function resolveViewerConfig(overrides: Partial<ViewerConfig> | null | undefined): ViewerConfig {
   const config: ViewerConfig = { ...DEFAULT_VIEWER_CONFIG, ...overrides };
   config.cameraDefaults = cloneCameraSettings(config.cameraDefaults);
   config.formatUnitCm = { ...config.formatUnitCm };
+  config.outlineColors = {
+    hover: { ...config.outlineColors.hover },
+    selected: { ...config.outlineColors.selected },
+    active: { ...config.outlineColors.active },
+  };
   return config;
 }

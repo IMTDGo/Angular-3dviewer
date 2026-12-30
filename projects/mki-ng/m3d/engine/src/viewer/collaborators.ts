@@ -19,6 +19,18 @@ export type ViewerRenderer = Pick<
   | 'getSize'
   | 'setPixelRatio'
   | 'getPixelRatio'
+  | 'getDrawingBufferSize'
+  | 'getRenderTarget'
+  | 'setRenderTarget'
+  | 'autoClear'
+  | 'getClearColor'
+  | 'getClearAlpha'
+  | 'setClearColor'
+  | 'clear'
+  | 'getScissor'
+  | 'getScissorTest'
+  | 'setScissor'
+  | 'setScissorTest'
   | 'render'
   | 'forceContextLoss'
   | 'dispose'
@@ -142,4 +154,6 @@ export interface MaterialEngineHooks {
   sceneWillUnload?(): void;
   /** Receives the renderer's maximum anisotropy once, right after the renderer is created. */
   setMaxAnisotropy?(value: number): void;
+  /** Whether a material is still loading. While it is, the active part cannot change. */
+  isLoading?(): boolean;
 }

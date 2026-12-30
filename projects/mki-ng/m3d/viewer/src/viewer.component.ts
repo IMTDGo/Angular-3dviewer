@@ -27,8 +27,13 @@ import {
   type ModelLoadError,
   type ModelLoaderRegistry,
   type ModelSource,
+  type PanelStateStore,
+  type SelectionChange,
+  type SelectionStore,
   type ViewerConfig,
   type ViewerCoreOptions,
+  type ViewerHooks,
+  type ViewerNotice,
   type ViewPreset,
   type ViewerState,
 } from '@mki-ng/m3d/engine';
@@ -49,6 +54,7 @@ const INITIAL_STATE: ViewerState = {
   unitCm: null,
   scaleFactor: null,
   millimetersPerUnit: DEFAULT_VIEWER_CONFIG.millimetersPerUnit,
+  hideUnselected: DEFAULT_VIEWER_CONFIG.hideUnselectedInitially,
 };
 
 /**
@@ -67,6 +73,7 @@ const INITIAL_STATE: ViewerState = {
     '[attr.data-has-model]': 'state().hasModel',
     '[attr.data-loading]': 'state().loading',
     '[attr.data-grid]': "state().gridVisible ? 'on' : 'off'",
+    '[attr.data-hide-unselected]': "state().hideUnselected ? 'on' : 'off'",
   },
 })
 export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
@@ -78,6 +85,12 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() config: Partial<ViewerConfig> | null | undefined = null;
   /** Model loaders. Read once, when the view is created. */
   @Input() loaders: ModelLoaderRegistry | null | undefined = null;
+  /** Selection to share with panels. Read once; the viewer creates its own when absent. */
+  @Input() selection: SelectionStore | null | undefined = null;
+  /** Panel state to share with the host. Read once; the viewer creates its own when absent. */
+  @Input() panels: PanelStateStore | null | undefined = null;
+  /** Callbacks the viewer asks the host through. Read once, when the view is created. */
+  @Input() hooks: ViewerHooks | null | undefined = null;
   @Input() emptyTitle = 'No model loaded';
   @Input() emptyDescription = 'Load a 3D model to get started.';
   @Input() emptyActionLabel = 'Load model';
@@ -87,6 +100,12 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
   readonly modelLoad = output<ModelLoadedInfo>();
   readonly modelError = output<ModelLoadError>();
   readonly modelProgress = output<DownloadProgress>();
+  /** The parts the view shows as selected changed. */
+  readonly selectionChange = output<SelectionChange>();
+  /** The set of parts that are not shown changed. */
+  readonly hiddenPartsChange = output<string[]>();
+  /** The viewer has a message for the user. */
+  readonly notice = output<ViewerNotice>();
 
   private readonly viewerState = signal<ViewerState>(INITIAL_STATE);
   private readonly initFailure = signal<string | null>(null);
@@ -116,6 +135,9 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
     const options: ViewerCoreOptions = { ...this.providedOptions };
     if (this.config) options.config = { ...options.config, ...this.config };
     if (this.loaders) options.loaders = this.loaders;
+    if (this.selection) options.selection = this.selection;
+    if (this.panels) options.panels = this.panels;
+    if (this.hooks) options.hooks = { ...options.hooks, ...this.hooks };
     // The render loop and every DOM listener of the viewer stay outside change detection.
     this.zone.runOutsideAngular(() => {
       const core = new ViewerCore(this.canvasHost.nativeElement, options);
@@ -124,6 +146,9 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
       core.on('loadProgress', (progress) => this.zone.run(() => this.modelProgress.emit(progress)));
       core.on('loadComplete', (info) => this.zone.run(() => this.modelLoad.emit(info)));
       core.on('loadError', (error) => this.zone.run(() => this.modelError.emit(error)));
+      core.on('selectionChange', (change) => this.zone.run(() => this.selectionChange.emit(change)));
+      core.on('hiddenPartsChange', (keys) => this.zone.run(() => this.hiddenPartsChange.emit(keys)));
+      core.on('notice', (notice) => this.zone.run(() => this.notice.emit(notice)));
       this.viewerState.set(core.state);
       core.setModel(this.model, { unitCm: this.unitCm });
       try {
@@ -163,5 +188,19 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
 
   requestRender(): void {
     this.viewerCore?.requestRender();
+  }
+
+  /** Hides every part outside the selection while something is selected. */
+  setHideUnselected(enabled: boolean): void {
+    this.viewerCore?.setHideUnselected(enabled);
+  }
+
+  toggleHideUnselected(): void {
+    this.viewerCore?.toggleHideUnselected();
+  }
+
+  /** Asks again which parts can be clicked, after the data behind that answer changed. */
+  refreshPartFlags(): void {
+    this.viewerCore?.refreshPartFlags();
   }
 }

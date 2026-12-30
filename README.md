@@ -16,6 +16,10 @@ The `m3d-viewer` component shows one 3D model in a canvas that fills its contain
 - **Fit to view:** every model is scaled and centered so that it fits, whatever its size. This can be turned off.
 - **Real-world size:** the viewer tracks how many centimeters one model unit is. glTF counts as meters, FBX and OBJ as centimeters, and a load can state its own unit.
 - **Parts:** every mesh gets a unique part key, also when names repeat or are missing.
+- **Picking:** hover and click parts. A plain click makes a part the active one, Shift-click adds a part to the selection, Ctrl-click or Cmd-click removes one. A drag that orbits the camera never selects.
+- **Outline:** the active part, the other selected parts and the hovered part each get an outline in their own color, also where other parts cover them.
+- **Hide unselected:** one switch hides every part outside the selection.
+- **Shared selection:** selection lives in a small store that your own panels can read and write; the view follows it.
 - **Materials:** the materials that come with the model are kept. Non-standard ones are converted to a standard PBR material.
 - **Loading:** download progress, typed errors, and safe replacement. A new source aborts the load in progress, and the model on screen stays until the new one is ready.
 - **Rendering on demand:** a still scene draws nothing, and a hidden tab stops the loop.
@@ -30,6 +34,7 @@ The `m3d-viewer` component shows one 3D model in a canvas that fills its contain
 
 - Angular 19.2
 - three.js 0.174.0, pinned to that exact version
+- three-mesh-bvh 0.9.9
 - Node.js 20.11 or later, or 22, for development
 
 ## Run the demo
@@ -103,6 +108,9 @@ The viewer takes the size of its container, so give the container a height.
 | `unitCm` | Centimeters per model unit for the next load. |
 | `config` | Settings, read once when the view is created. See below. |
 | `loaders` | A loader registry, to add or replace formats. |
+| `selection` | A `SelectionStore` to share with your panels. The viewer creates its own when absent. |
+| `panels` | A `PanelStateStore` to share with your page. The viewer creates its own when absent. |
+| `hooks` | Callbacks: `confirmLeaveEdit` is asked before the active part changes, `notify` receives messages for the user. |
 | `emptyTitle`, `emptyDescription`, `emptyActionLabel` | Texts shown while there is no model. |
 
 ### Outputs
@@ -113,6 +121,9 @@ The viewer takes the size of its container, so give the container a height.
 | `modelLoad` | `{ partKeys, unitCm, scaleFactor, millimetersPerUnit }` |
 | `modelProgress` | `{ loaded, total }` in bytes; `total` is `null` when unknown. |
 | `modelError` | A `ModelLoadError` whose `kind` is `'unsupported-format'`, `'download'` or `'parse'`. |
+| `selectionChange` | `{ activeKey, selectedKeys }`: what the view shows as selected. |
+| `hiddenPartsChange` | Keys of the parts that are not shown. |
+| `notice` | A message for the user, for example that a part switch has to wait. |
 
 ### Methods and state
 
@@ -120,14 +131,16 @@ Get the component with a template reference or `viewChild`.
 
 | Member | Purpose |
 | --- | --- |
-| `state()` | A signal with `hasModel`, `loading`, `progress`, `gridVisible`, `cameraSettings`, `worldCenterDepth`, `unitCm`, `scaleFactor` and `millimetersPerUnit`. |
+| `state()` | A signal with `hasModel`, `loading`, `progress`, `gridVisible`, `hideUnselected`, `cameraSettings`, `worldCenterDepth`, `unitCm`, `scaleFactor` and `millimetersPerUnit`. |
 | `resetView()` | Returns to the pose of the last load. |
 | `setViewPreset(name)` | `'top'`, `'bottom'`, `'left'`, `'right'`, `'forward'` or `'back'`. |
 | `toggleGrid()` | Shows or hides the grid. |
+| `toggleHideUnselected()`, `setHideUnselected(on)` | Hides or shows the parts outside the selection. |
+| `refreshPartFlags()` | Asks `partInteractiveCheck` again, after the data behind it changed. |
 | `updateCameraSettings(patch)` | Changes focal length, sensor size or sensor fit. |
 | `setLoading(loading, progress?)` | Shows progress before you have a model to hand over. |
 | `requestRender()` | Asks for a redraw after you changed the scene yourself. |
-| `core` | The framework-free viewer behind the component, with `scene`, `camera`, `partKeys` and `getPart(key)`. |
+| `core` | The framework-free viewer behind the component, with `scene`, `camera`, `partKeys`, `getPart(key)`, `selection`, `panels`, `hoverPartKey` and `hiddenPartKeys`. |
 
 ### Settings
 
@@ -143,6 +156,40 @@ Pass any subset as `[config]`.
 | `canvasBackground` | `0x1e1e1e` | Background color of the scene. |
 | `orbitDampingFactor` | `0.25` | Damping of the orbit controls. |
 | `partKeyResolver` | none | A function that derives a part key from a part name. |
+| `partInteractiveCheck` | none | A function that says, by part key, whether a part can be clicked. Every part can when absent. |
+| `hideUnselectedInitially` | `false` | Whether hiding unselected parts starts switched on. |
+| `outlineColors` | white, dark orange, bright orange | Color and opacity of the hover, selected and active outlines. |
+| `outlineWidthPx` | `2` | Outline width in CSS pixels. |
+| `hoverThrottleMs` | `80` | Least time between two hover tests. |
+| `clickMoveThresholdPx` | `10` | A press that moves less than this before release is a click. |
+
+### Select parts
+
+Picking follows the feature that is running. Nothing is selectable until a feature is switched on, so a page that only shows a model stays click-free.
+
+```ts
+import { FEATURE_MATERIAL, PanelStateStore, SelectionStore } from '@mki-ng/m3d/engine';
+
+readonly selection = new SelectionStore();
+readonly panels = new PanelStateStore();
+
+constructor() {
+  // Multi-selection with one active part.
+  this.panels.expand(FEATURE_MATERIAL);
+  this.selection.subscribe((state) => console.log(state.activeKey, [...state.selectedKeys]));
+}
+```
+
+```html
+<m3d-viewer [model]="model()" [selection]="selection" [panels]="panels" (selectionChange)="onSelection($event)" />
+```
+
+| Feature | Click on a part | Click on nothing |
+| --- | --- | --- |
+| `FEATURE_MATERIAL` | Makes it the active part. Shift adds, Ctrl or Cmd removes. | Clears the selection. |
+| `FEATURE_PART_INFO` | Selects that one part. | Keeps the selection. |
+
+Your own part list can drive the same store: `selection.select(key)`, `selection.add(key)`, `selection.remove(key)` and `selection.clearMaterial()`. The outline in the view follows.
 
 ### Styling
 
@@ -185,7 +232,8 @@ viewer.dispose();
 
 - Compressed glTF (Draco, KTX2, Meshopt) is not supported.
 - Lighting is a plain ambient light plus one directional light. There are no shadows and no post-processing.
-- Animations, skeletons, and the cameras inside a model file are ignored.
+- Animations, skeletons, and the cameras inside a model file are ignored. The outline follows a part's position, not skinning or morph targets.
+- There is no part list, toolbar or material panel yet; selection is driven by clicks in the view or by your own code.
 
 ## Project layout
 

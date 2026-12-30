@@ -1,6 +1,14 @@
 import { Component, NgZone, PLATFORM_ID, ViewChild } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
-import type { ModelLoadedInfo, ModelSource, ViewerCoreOptions } from '@mki-ng/m3d/engine';
+import {
+  FEATURE_MATERIAL,
+  PanelStateStore,
+  SelectionStore,
+  type ModelLoadedInfo,
+  type ModelSource,
+  type SelectionChange,
+  type ViewerCoreOptions,
+} from '@mki-ng/m3d/engine';
 import {
   createFakeFetch,
   createFakeRenderer,
@@ -19,8 +27,12 @@ import { M3D_VIEWER_OPTIONS, M3dViewerComponent } from './viewer.component';
         [emptyTitle]="title"
         [emptyDescription]="description"
         [emptyActionLabel]="action"
+        [selection]="selection"
+        [panels]="panels"
         (modelRequest)="requests = requests + 1"
         (modelLoad)="loads.push($event)"
+        (selectionChange)="onSelection($event)"
+        (hiddenPartsChange)="hidden.push($event)"
       />
     </div>
   `,
@@ -32,6 +44,15 @@ class HostComponent {
   action = 'Load model';
   requests = 0;
   loads: ModelLoadedInfo[] = [];
+  selection = new SelectionStore();
+  panels = new PanelStateStore();
+  selections: SelectionChange[] = [];
+  selectionZones: boolean[] = [];
+  hidden: string[][] = [];
+  onSelection(change: SelectionChange): void {
+    this.selections.push(change);
+    this.selectionZones.push(NgZone.isInAngularZone());
+  }
   @ViewChild(M3dViewerComponent, { static: true }) viewer!: M3dViewerComponent;
 }
 
@@ -226,6 +247,40 @@ describe('M3dViewerComponent', () => {
     await fixture.whenStable();
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(seen).toContain(50);
+  });
+
+  it('VW-14 VW-156 shares the selection store of the host and reports what the view shows as selected', () => {
+    const element = create();
+    const host = fixture.componentInstance;
+    host.model = scenarioModel();
+    fixture.detectChanges();
+    expect(host.viewer.core!.selection).toBe(host.selection);
+    expect(host.viewer.core!.panels).toBe(host.panels);
+
+    host.panels.expand(FEATURE_MATERIAL);
+    host.selection.select('Block');
+    expect(host.selections).toEqual([{ activeKey: 'Block', selectedKeys: ['Block'] }]);
+    // Outputs are delivered inside change detection, although the viewer runs outside it.
+    expect(host.selectionZones).toEqual([true]);
+
+    expect(element.getAttribute('data-hide-unselected')).toBe('off');
+    host.viewer.toggleHideUnselected();
+    fixture.detectChanges();
+    expect(host.viewer.state().hideUnselected).toBeTrue();
+    expect(element.getAttribute('data-hide-unselected')).toBe('on');
+  });
+
+  it('VW-199 reports the parts that are not shown', () => {
+    create();
+    const host = fixture.componentInstance;
+    const model = scenarioModel();
+    model.add(model.children[0]!.clone());
+    host.model = model;
+    fixture.detectChanges();
+    host.panels.expand(FEATURE_MATERIAL);
+    host.selection.select('Block');
+    host.viewer.setHideUnselected(true);
+    expect(host.hidden).toEqual([['Block#2']]);
   });
 
   it('VW-339 destroying the component releases the viewer', () => {

@@ -3,6 +3,7 @@ import {
   GridHelper,
   PCFSoftShadowMap,
   PerspectiveCamera,
+  Raycaster,
   Scene,
   SRGBColorSpace,
   Vector2,
@@ -36,7 +37,16 @@ import { createLoopState, decideFrame, type FrameAction, type LoopState } from '
 import { decideFormat } from './model-format';
 import { createDefaultModelLoaders, resolveUnitCm, type ModelLoaderRegistry } from './model-loaders';
 import { applyModelTransform } from './model-measure';
-import { assignPartKeys, collectParts, disposeModel, nameUnnamedParts, prepareParts } from './model-prepare';
+import {
+  assignPartKeys,
+  BASE_VISIBLE_FIELD,
+  collectParts,
+  disposeModel,
+  getPartKey,
+  INTERACTIVE_FIELD,
+  nameUnnamedParts,
+  prepareParts,
+} from './model-prepare';
 import {
   acquireModelBytes,
   isAbortError,
@@ -48,6 +58,20 @@ import {
   type ModelDescriptor,
   type ModelSource,
 } from './model-source';
+import { OutlineRenderer, type OutlineLayer } from './outline-renderer';
+import { ensureBoundsTrees, isWorldVisible, pickPart, pointerToNdc } from './picking';
+import { createThrottle, type Throttle, type TimerApi } from './throttle';
+import { FEATURE_MATERIAL, FEATURE_PART_INFO, PanelStateStore, type PanelState } from '../selection/panel-state';
+import { SelectionStore } from '../selection/selection-store';
+import {
+  deriveViewSelection,
+  isHideEffective,
+  outlineKinds,
+  partVisibility,
+  sameViewSelection,
+  type OutlineKind,
+  type ViewSelection,
+} from '../selection/view-selection';
 
 /** What the viewer exposes about itself. A new object is published on every change. */
 export interface ViewerState {
@@ -64,6 +88,28 @@ export interface ViewerState {
   /** Scale applied to the current model at load; `null` without a model. */
   scaleFactor: number | null;
   millimetersPerUnit: number;
+  /** Whether parts outside the selection are hidden while something is selected. */
+  hideUnselected: boolean;
+}
+
+/** What the 3D view shows as selected. */
+export interface SelectionChange {
+  activeKey: string | null;
+  selectedKeys: string[];
+}
+
+/** A message for the user. The viewer hands it over and draws nothing itself. */
+export interface ViewerNotice {
+  level: 'info';
+  code: 'material-loading';
+  message: string;
+}
+
+export interface ViewerHooks {
+  /** Asks whether the material edit in progress may be left. Absent means it may. */
+  confirmLeaveEdit?: () => boolean | Promise<boolean>;
+  /** Shows a message to the user. */
+  notify?: (notice: ViewerNotice) => void;
 }
 
 export interface ModelLoadedInfo {
@@ -79,6 +125,10 @@ export interface ViewerEventMap {
   loadProgress: DownloadProgress;
   loadComplete: ModelLoadedInfo;
   loadError: ModelLoadError;
+  selectionChange: SelectionChange;
+  /** Keys of the parts that are not shown, sent only when the set changes. */
+  hiddenPartsChange: string[];
+  notice: ViewerNotice;
 }
 
 export interface ModelLoadOptions {
@@ -98,7 +148,27 @@ export interface ViewerCoreOptions {
   cancelFrame?: (handle: number) => void;
   now?: () => number;
   fetch?: typeof fetch;
+  /** Selection shared with panels. The viewer creates its own when absent. */
+  selection?: SelectionStore;
+  /** Panel state shared with the host. The viewer creates its own when absent. */
+  panels?: PanelStateStore;
+  hooks?: ViewerHooks;
+  outline?: OutlineLayer;
+  timers?: TimerApi;
+  /** Runs work when the browser is idle; `null` turns idle scheduling off. */
+  requestIdle?: ((callback: () => void) => unknown) | null;
+  cancelIdle?: (handle: unknown) => void;
 }
+
+function defaultRequestIdle(): ((callback: () => void) => unknown) | null {
+  return typeof requestIdleCallback === 'function' ? (callback) => requestIdleCallback(callback) : null;
+}
+
+function defaultCancelIdle(handle: unknown): void {
+  if (typeof cancelIdleCallback === 'function') cancelIdleCallback(handle as number);
+}
+
+const NO_SELECTION: ViewSelection = { activeKey: null, keys: new Set<string>() };
 
 type Listener<K extends keyof ViewerEventMap> = (payload: ViewerEventMap[K]) => void;
 
@@ -110,6 +180,9 @@ type Listener<K extends keyof ViewerEventMap> = (payload: ViewerEventMap[K]) => 
 export class ViewerCore {
   readonly config: ViewerConfig;
   readonly loaders: ModelLoaderRegistry;
+  /** The selection the view and the panels share (VW-14). */
+  readonly selection: SelectionStore;
+  readonly panels: PanelStateStore;
 
   private readonly rig: LightRig;
   private readonly pipeline: RenderPipeline;
@@ -119,6 +192,14 @@ export class ViewerCore {
   private readonly cancelFrame: (handle: number) => void;
   private readonly now: () => number;
   private readonly fetchFn: typeof fetch | undefined;
+  private readonly hooks: ViewerHooks;
+  private readonly outline: OutlineLayer;
+  private readonly requestIdle: ((callback: () => void) => unknown) | null;
+  private readonly cancelIdle: (handle: unknown) => void;
+  private readonly hoverThrottle: Throttle<{ x: number; y: number }>;
+  private readonly raycaster = new Raycaster();
+  private readonly ndcScratch = new Vector2();
+  private readonly unsubscribe: (() => void)[] = [];
 
   private readonly loop: LoopState = createLoopState();
   private readonly listeners = new Map<keyof ViewerEventMap, Set<Listener<never>>>();
@@ -146,6 +227,17 @@ export class ViewerCore {
   private loadSequence = 0;
   private activeLoad: AbortController | null = null;
 
+  private viewSelectionRef: ViewSelection = NO_SELECTION;
+  private hoverPart: Mesh | null = null;
+  /** Pointers that are down on the canvas now. */
+  private readonly pressedPointers = new Set<number>();
+  /** Where the primary button of the primary pointer went down. */
+  private press: { id: number; x: number; y: number } | null = null;
+  private hiddenKeys: string[] = [];
+  private hideSuspended = false;
+  private boundsReady = false;
+  private idleHandle: unknown = null;
+
   constructor(
     private readonly container: HTMLElement,
     options: ViewerCoreOptions = {},
@@ -162,6 +254,18 @@ export class ViewerCore {
     this.cancelFrame = options.cancelFrame ?? ((handle) => cancelAnimationFrame(handle));
     this.now = options.now ?? (() => performance.now());
     this.fetchFn = options.fetch;
+    this.hooks = options.hooks ?? {};
+    this.panels = options.panels ?? new PanelStateStore();
+    this.selection = options.selection ?? this.createSelection();
+    this.outline =
+      options.outline ?? new OutlineRenderer({ colors: this.config.outlineColors, widthPx: this.config.outlineWidthPx });
+    this.requestIdle = options.requestIdle !== undefined ? options.requestIdle : defaultRequestIdle();
+    this.cancelIdle = options.cancelIdle ?? defaultCancelIdle;
+    this.hoverThrottle = createThrottle(
+      this.config.hoverThrottleMs,
+      (point) => this.processHover(point.x, point.y),
+      options.timers,
+    );
     this.currentState = {
       hasModel: false,
       loading: false,
@@ -172,7 +276,15 @@ export class ViewerCore {
       unitCm: null,
       scaleFactor: null,
       millimetersPerUnit: this.config.millimetersPerUnit,
+      hideUnselected: this.config.hideUnselectedInitially,
     };
+    // Selection and panel changes are followed from the start; without a scene or a model there
+    // is simply nothing to update yet (VW-19).
+    this.viewSelectionRef = deriveViewSelection(this.panels.state.runningFeature, this.selection.state);
+    this.unsubscribe.push(
+      this.selection.subscribe(() => this.syncViewSelection()),
+      this.panels.subscribe((state, previous) => this.onPanelsChanged(state, previous)),
+    );
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -218,6 +330,54 @@ export class ViewerCore {
 
   getPart(partKey: string): Mesh | null {
     return this.partIndex.get(partKey) ?? null;
+  }
+
+  /** What the view shows as selected, given the feature in effect (VW-150). */
+  get viewSelection(): ViewSelection {
+    return this.viewSelectionRef;
+  }
+
+  /** Key of the part under the mouse, or `null`. */
+  get hoverPartKey(): string | null {
+    return this.hoverPart ? getPartKey(this.hoverPart) : null;
+  }
+
+  /** Keys of the parts that are not shown now (VW-199). */
+  get hiddenPartKeys(): string[] {
+    return [...this.hiddenKeys];
+  }
+
+  /** Whether a part can be clicked (VW-12, VW-13). */
+  isPartInteractive(partKey: string): boolean {
+    const part = this.partIndex.get(partKey);
+    return part !== undefined && part.userData[INTERACTIVE_FIELD] !== false;
+  }
+
+  /**
+   * Asks again which parts can be clicked. Call it when the data behind `partInteractiveCheck`
+   * changes: at load time that data may not have been there yet (VW-93).
+   */
+  refreshPartFlags(): void {
+    this.flagParts();
+    this.updateCursor();
+  }
+
+  /** Hides every part outside the selection while something is selected (VW-190 to VW-193). */
+  setHideUnselected(enabled: boolean): void {
+    if (enabled === this.currentState.hideUnselected) return;
+    this.setState({ hideUnselected: enabled });
+    this.applyHideUnselected();
+  }
+
+  toggleHideUnselected(): void {
+    this.setHideUnselected(!this.currentState.hideUnselected);
+  }
+
+  /** Shows every part again for the length of a capture, without touching the switch (VW-191). */
+  suspendHideUnselected(suspended: boolean): void {
+    if (suspended === this.hideSuspended) return;
+    this.hideSuspended = suspended;
+    this.applyHideUnselected();
   }
 
   on<K extends keyof ViewerEventMap>(type: K, listener: Listener<K>): () => void {
@@ -290,6 +450,13 @@ export class ViewerCore {
     controls.addEventListener('start', this.onControlsStart);
     controls.addEventListener('change', this.onControlsChange);
     controls.addEventListener('end', this.onControlsEnd);
+
+    // Hover and click. These are the only pointer listeners of the viewer itself.
+    const canvas = renderer.domElement;
+    canvas.addEventListener('pointermove', this.onPointerMove);
+    canvas.addEventListener('pointerleave', this.onPointerLeave);
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointerup', this.onPointerUp);
 
     // 9. Render pipeline.
     this.pipeline.init(renderer, scene, camera);
@@ -414,6 +581,7 @@ export class ViewerCore {
     if (this.destroyed) return;
     this.destroyed = true;
     this.stopLoop();
+    this.cancelBoundsSchedule();
     this.abortActiveLoad();
     this.pending = null;
 
@@ -424,6 +592,19 @@ export class ViewerCore {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibilityChange);
+
+    this.hoverThrottle.cancel();
+    for (const stop of this.unsubscribe.splice(0)) stop();
+    // Stand-ins share the geometry of the parts, so they go before the model does.
+    this.resetOutlineState();
+    this.outline.dispose();
+    const canvas = this.rendererRef?.domElement;
+    if (canvas) {
+      canvas.removeEventListener('pointermove', this.onPointerMove);
+      canvas.removeEventListener('pointerleave', this.onPointerLeave);
+      canvas.removeEventListener('pointerdown', this.onPointerDown);
+      canvas.removeEventListener('pointerup', this.onPointerUp);
+    }
 
     if (this.initialized) this.materialEngine.sceneWillUnload?.();
     this.removeModel();
@@ -566,6 +747,10 @@ export class ViewerCore {
   private afterDraw(): void {
     this.drawn++;
     this.loop.overlayDirty = false;
+    // The outline goes on top of the finished frame, straight onto the screen (VW-64).
+    const renderer = this.rendererRef;
+    const camera = this.cameraRef;
+    if (renderer && camera && this.outline.targetCount > 0) this.outline.render(renderer, camera);
   }
 
   private readonly onControlsStart = (): void => {
@@ -743,8 +928,9 @@ export class ViewerCore {
         root.position.copy(this.modelBase.position);
         root.scale.copy(this.modelBase.scale);
       }
+      this.cancelBoundsSchedule();
+      this.resetOutlineState();
       this.modelRoot = null;
-      this.partIndex = new Map();
     } else {
       this.removeModel();
     }
@@ -764,10 +950,22 @@ export class ViewerCore {
     nameUnnamedParts(parts, this.config.unnamedPartPrefix);
     this.partIndex = assignPartKeys(parts, this.config.partKeyResolver);
     prepareParts(parts, this.config.keepModelMaterials);
+    this.flagParts();
 
     // 7. Scene.
     scene.add(root);
     this.modelRoot = root;
+
+    // Ray casting gets its acceleration structure when the browser is idle, not now (VW-109).
+    this.scheduleBounds();
+
+    // Selections of parts the new model does not have are dropped (VW-149). A material panel
+    // whose part is gone closes (VW-323).
+    const activeBefore = this.selection.state.activeKey;
+    this.selection.setModelParts(this.partIndex.keys());
+    if (activeBefore !== null && this.selection.state.activeKey === null) this.panels.hideMaterialPanel();
+    this.applyHideUnselected();
+    this.syncOutline();
 
     // 9-10. Public state and redraw.
     this.setState({ hasModel: true, loading: false, progress: 100, unitCm, scaleFactor, millimetersPerUnit });
@@ -788,16 +986,20 @@ export class ViewerCore {
   private removeModel(): void {
     const root = this.modelRoot;
     if (!root) return;
+    this.cancelBoundsSchedule();
+    // Outline stand-ins share the geometry that is about to be released (VW-188).
+    this.resetOutlineState();
     this.sceneRef?.remove(root);
     disposeModel(root);
     this.modelRoot = null;
     this.modelBase = null;
-    this.partIndex = new Map();
   }
 
   /** Removes the model (VW-100). Camera, orbit target and grid stay as they are (VW-101). */
   private clearModel(): void {
+    const activeBefore = this.selection.state.activeKey;
     this.removeModel();
+    this.selection.clearModelParts();
     this.rig.invalidateContactShadows();
     this.setState({
       hasModel: false,
@@ -806,8 +1008,291 @@ export class ViewerCore {
       unitCm: null,
       scaleFactor: null,
       millimetersPerUnit: this.config.millimetersPerUnit,
+      hideUnselected: false,
     });
+    // The part being edited is gone, so its panel closes (VW-323).
+    if (activeBefore !== null) this.panels.hideMaterialPanel();
+    this.applyHideUnselected();
+    this.syncOutline();
     this.loop.shadowsDirty = true;
     this.requestRender();
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Parts: flags and ray casting
+
+  private createSelection(): SelectionStore {
+    const store = new SelectionStore();
+    store.isMaterialLocked = () => this.materialEngine.isLoading?.() === true;
+    return store;
+  }
+
+  private flagParts(): void {
+    const check = this.config.partInteractiveCheck;
+    for (const [key, part] of this.partIndex) part.userData[INTERACTIVE_FIELD] = check ? check(key) === true : true;
+  }
+
+  private scheduleBounds(): void {
+    this.boundsReady = false;
+    const root = this.modelRoot;
+    if (!this.requestIdle || !root) return;
+    this.idleHandle = this.requestIdle(() => {
+      this.idleHandle = null;
+      if (!this.destroyed && this.modelRoot === root) this.ensureBounds();
+    });
+  }
+
+  private cancelBoundsSchedule(): void {
+    if (this.idleHandle !== null) this.cancelIdle(this.idleHandle);
+    this.idleHandle = null;
+  }
+
+  /** Builds the acceleration structures of the current model, once (VW-111, VW-112). */
+  private ensureBounds(): void {
+    if (this.boundsReady || !this.modelRoot) return;
+    ensureBoundsTrees(this.modelRoot);
+    this.boundsReady = true;
+  }
+
+  /** The visible part under a window position, or `null`. */
+  private pick(clientX: number, clientY: number): Mesh | null {
+    const root = this.modelRoot;
+    const camera = this.cameraRef;
+    const canvas = this.rendererRef?.domElement;
+    if (!root || !camera || !canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    this.ensureBounds();
+    return pickPart(this.raycaster, camera, pointerToNdc(clientX, clientY, rect, this.ndcScratch), root);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Hover and click
+
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    // Only a mouse hovers (VW-122).
+    if (event.pointerType !== 'mouse') return;
+    if (event.buttons === 0) this.pressedPointers.clear();
+    if (!this.modelRoot || this.pressedPointers.size > 0) return;
+    this.hoverThrottle.push({ x: event.clientX, y: event.clientY });
+  };
+
+  private readonly onPointerLeave = (): void => {
+    this.hoverThrottle.cancel();
+    this.setHover(null);
+  };
+
+  private readonly onPointerDown = (event: PointerEvent): void => {
+    this.pressedPointers.add(event.pointerId);
+    // Only the primary button of the primary pointer can become a click (VW-380).
+    if (!event.isPrimary) return;
+    this.press = event.button === 0 ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
+  };
+
+  private readonly onPointerUp = (event: PointerEvent): void => {
+    this.pressedPointers.delete(event.pointerId);
+    const press = this.press;
+    if (!press || press.id !== event.pointerId) return;
+    this.press = null;
+    if (event.button !== 0) return;
+    // A press that travelled is a drag of the camera, not a click (VW-125).
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= this.config.clickMoveThresholdPx) return;
+    this.handleClick(event.clientX, event.clientY, event.shiftKey, event.ctrlKey || event.metaKey);
+  };
+
+  private processHover(clientX: number, clientY: number): void {
+    if (this.destroyed || !this.modelRoot || this.pressedPointers.size > 0) return;
+    this.setHover(this.pick(clientX, clientY));
+  }
+
+  private setHover(part: Mesh | null): void {
+    if (part === this.hoverPart) return;
+    this.hoverPart = part;
+    this.updateCursor();
+    this.syncOutline();
+  }
+
+  private updateCursor(): void {
+    const canvas = this.rendererRef?.domElement;
+    if (!canvas) return;
+    const part = this.hoverPart;
+    canvas.style.cursor = part && part.userData[INTERACTIVE_FIELD] !== false ? 'pointer' : '';
+  }
+
+  private isMaterialLocked(): boolean {
+    return this.selection.isMaterialLocked();
+  }
+
+  private notifyMaterialLoading(): void {
+    const notice: ViewerNotice = { level: 'info', code: 'material-loading', message: this.config.materialLoadingMessage };
+    this.hooks.notify?.(notice);
+    this.emit('notice', notice);
+  }
+
+  /** Runs `proceed` once the host lets the edit in progress be left. */
+  private throughLeaveGate(proceed: () => void): void {
+    const answer = this.hooks.confirmLeaveEdit ? this.hooks.confirmLeaveEdit() : true;
+    if (typeof answer === 'boolean') {
+      if (answer) proceed();
+      return;
+    }
+    void answer.then(
+      (allowed) => {
+        if (allowed && !this.destroyed) proceed();
+      },
+      () => undefined,
+    );
+  }
+
+  /** What a click does depends on the feature in effect, not on which tab is expanded (VW-319). */
+  private handleClick(clientX: number, clientY: number, shift: boolean, ctrlOrMeta: boolean): void {
+    if (!this.modelRoot) return;
+    const part = this.pick(clientX, clientY);
+    const feature = this.panels.state.runningFeature;
+    if (!part) {
+      this.handleBlankClick(feature);
+      return;
+    }
+    const key = getPartKey(part);
+    if (key === null || part.userData[INTERACTIVE_FIELD] === false) return;
+    if (feature === FEATURE_MATERIAL) {
+      // Shift wins when both modifiers are held (VW-134).
+      if (shift) {
+        this.selection.add(key);
+        this.afterMaterialPick(part, key);
+      } else if (ctrlOrMeta) {
+        this.selection.remove(key);
+        this.afterMaterialPick(part, key);
+      } else {
+        this.switchActivePart(part, key);
+      }
+    } else if (feature === FEATURE_PART_INFO) {
+      this.panels.openPartList();
+      this.selection.setPartInfo(key);
+    }
+  }
+
+  private handleBlankClick(feature: string | null): void {
+    if (feature === FEATURE_MATERIAL) {
+      if (this.isMaterialLocked()) return;
+      this.throughLeaveGate(() => {
+        this.selection.clearMaterial();
+        this.panels.hideMaterialPanel();
+        this.selection.setTreeSelection(null);
+      });
+    } else if (feature !== FEATURE_PART_INFO) {
+      this.selection.setPartInfo(null);
+      this.selection.setTreeSelection(null);
+    }
+    // In part-info mode a click on nothing keeps the selection, so the panel keeps its content.
+  }
+
+  private switchActivePart(part: Mesh, key: string): void {
+    const select = (): void => {
+      if (!this.selection.select(key)) {
+        if (this.isMaterialLocked()) this.notifyMaterialLoading();
+        return;
+      }
+      this.afterMaterialPick(part, key);
+    };
+    if (key === this.selection.state.activeKey) {
+      select();
+      return;
+    }
+    // The loading lock is checked before the host is asked about unsaved edits (VW-131).
+    if (this.isMaterialLocked()) {
+      this.notifyMaterialLoading();
+      return;
+    }
+    this.throughLeaveGate(select);
+  }
+
+  private afterMaterialPick(part: Mesh, key: string): void {
+    if (this.selection.state.activeKey !== null) this.panels.showMaterialPanel();
+    if (this.selection.state.activeKey === key) this.selection.setTreeSelection(part.uuid);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Selection, outline and hidden parts
+
+  private onPanelsChanged(state: PanelState, previous: PanelState): void {
+    // Going from one feature to another starts from a clean selection. Collapsing a tab, or
+    // entering the first feature, does not (VW-152, VW-153).
+    if (
+      previous.runningFeature !== null &&
+      state.runningFeature !== null &&
+      previous.runningFeature !== state.runningFeature
+    ) {
+      this.selection.clearMaterial();
+      this.selection.setPartInfo(null);
+      this.selection.setTreeSelection(null);
+    }
+    if (previous.partListOpen && !state.partListOpen) {
+      this.selection.setPartInfo(null);
+      this.selection.setTreeSelection(null);
+    }
+    if (previous.materialPanelVisible && !state.materialPanelVisible) {
+      this.selection.clearMaterial();
+      this.selection.setTreeSelection(null);
+    }
+    this.syncViewSelection();
+  }
+
+  private syncViewSelection(): void {
+    const next = deriveViewSelection(this.panels.state.runningFeature, this.selection.state);
+    if (sameViewSelection(next, this.viewSelectionRef)) return;
+    this.viewSelectionRef = next;
+    this.applyHideUnselected();
+    this.syncOutline();
+    this.emit('selectionChange', { activeKey: next.activeKey, selectedKeys: [...next.keys] });
+  }
+
+  /** Hands the outline its parts: the selection plus the hovered part (VW-151, VW-167). */
+  private syncOutline(): void {
+    const targets = new Map<Mesh, OutlineKind>();
+    for (const [key, kind] of outlineKinds(this.viewSelectionRef, this.hoverPartKey)) {
+      const part = this.partIndex.get(key);
+      if (part) targets.set(part, kind);
+    }
+    // Only the overlay changed: the scene itself is not drawn again for this (VW-67).
+    if (this.outline.setTargets(targets)) this.loop.overlayDirty = true;
+  }
+
+  /** Forgets hover, outline targets and the part index (VW-187). */
+  private resetOutlineState(): void {
+    this.hoverPart = null;
+    this.hoverThrottle.cancel();
+    this.updateCursor();
+    this.outline.clear();
+    this.partIndex = new Map();
+    this.loop.overlayDirty = true;
+  }
+
+  /** Shows or hides each part; group nodes are never touched (VW-192 to VW-197). */
+  private applyHideUnselected(): void {
+    const view = this.viewSelectionRef;
+    const effective = isHideEffective(this.currentState.hideUnselected, view, this.hideSuspended);
+    const hidden: string[] = [];
+    let changed = false;
+    for (const [key, part] of this.partIndex) {
+      const visible = partVisibility(part.userData[BASE_VISIBLE_FIELD] !== false, key, view, effective);
+      if (part.visible !== visible) {
+        part.visible = visible;
+        changed = true;
+      }
+      if (!visible) hidden.push(key);
+    }
+    if (changed) {
+      if (this.hoverPart && !isWorldVisible(this.hoverPart)) this.setHover(null);
+      this.outline.invalidate();
+      this.loop.shadowsDirty = true;
+      this.rig.invalidateContactShadows();
+      this.requestRender();
+    }
+    const same = hidden.length === this.hiddenKeys.length && hidden.every((key, i) => key === this.hiddenKeys[i]);
+    if (!same) {
+      this.hiddenKeys = hidden;
+      this.emit('hiddenPartsChange', [...hidden]);
+    }
   }
 }

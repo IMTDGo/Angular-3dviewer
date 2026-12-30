@@ -7,6 +7,9 @@
       Grid {{ viewer.state().gridVisible ? 'on' : 'off' }}
     </button>
     <button type="button" [disabled]="!viewer.state().hasModel" (click)="viewer.resetView()">Reset view</button>
+    <button type="button" [disabled]="!viewer.state().hasModel" (click)="viewer.toggleHideUnselected()">
+      Hide unselected {{ viewer.state().hideUnselected ? 'on' : 'off' }}
+    </button>
     <button type="button" [disabled]="!viewer.state().hasModel && !viewer.state().loading" (click)="clear()">
       Clear
     </button>
@@ -16,6 +19,11 @@
       <span class="demo-error">{{ message }}</span>
     } @else {
       {{ status() }}
+      @if (picked(); as text) {
+        <span class="demo-picked">{{ text }}</span>
+      } @else if (viewer.state().hasModel) {
+        <span class="demo-hint">Click a part to select it. Shift-click adds, Ctrl-click removes.</span>
+      }
     }
   </p>
   <input
@@ -32,10 +40,13 @@
   <m3d-viewer
     #viewer
     [model]="model()"
+    [selection]="selection"
+    [panels]="panels"
     emptyDescription="Open a GLB, glTF, FBX or OBJ file from your computer, or try the sample model."
     emptyActionLabel="Open file…"
     (modelRequest)="fileInput.click()"
     (modelLoad)="onLoad($event)"
     (modelError)="onError($event)"
+    (selectionChange)="onSelection($event)"
   />
 </main>

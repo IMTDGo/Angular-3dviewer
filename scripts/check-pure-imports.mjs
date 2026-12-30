@@ -7,7 +7,7 @@ const ROOT = 'projects/mki-ng/m3d';
 // always allowed as long as they stay inside the entry point.
 const LAYERS = [
   { entry: 'data', allow: [] },
-  { entry: 'engine', allow: ['three', 'three/addons/', '@mki-ng/m3d/data'] },
+  { entry: 'engine', allow: ['three', 'three/addons/', 'three-mesh-bvh', '@mki-ng/m3d/data'] },
   {
     entry: 'viewer',
     allow: ['@angular/core', '@angular/common', '@angular/cdk/', '@mki-ng/m3d/data', '@mki-ng/m3d/engine', 'three', 'three/addons/'],

@@ -1,5 +1,13 @@
 import { Component, signal } from '@angular/core';
-import type { ModelLoadedInfo, ModelLoadError, ModelSource } from '@mki-ng/m3d/engine';
+import {
+  FEATURE_MATERIAL,
+  PanelStateStore,
+  SelectionStore,
+  type ModelLoadedInfo,
+  type ModelLoadError,
+  type ModelSource,
+  type SelectionChange,
+} from '@mki-ng/m3d/engine';
 import { M3dViewerComponent } from '@mki-ng/m3d/viewer';
 import { createSampleModel } from './sample-model';
 
@@ -13,6 +21,16 @@ export class AppComponent {
   readonly model = signal<ModelSource | null>(null);
   readonly status = signal('');
   readonly error = signal<string | null>(null);
+  readonly picked = signal('');
+
+  /** Selection and panel state, shared with the viewer. */
+  readonly selection = new SelectionStore();
+  readonly panels = new PanelStateStore();
+
+  constructor() {
+    // Part picking belongs to the material feature, so the demo runs with that feature on.
+    this.panels.expand(FEATURE_MATERIAL);
+  }
 
   onFileSelected(input: HTMLInputElement): void {
     const file = input.files?.[0];
@@ -43,5 +61,12 @@ export class AppComponent {
 
   onError(error: ModelLoadError): void {
     this.error.set(error.message);
+  }
+
+  onSelection(change: SelectionChange): void {
+    const others = change.selectedKeys.filter((key) => key !== change.activeKey);
+    this.picked.set(
+      change.activeKey === null ? '' : `Selected: ${change.activeKey}${others.length ? `, ${others.join(', ')}` : ''}`,
+    );
   }
 }

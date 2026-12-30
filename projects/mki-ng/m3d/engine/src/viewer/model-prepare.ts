@@ -5,6 +5,8 @@ import { resolvePartKeys, type PartKeyResolver } from '@mki-ng/m3d/data';
 export const PART_KEY_FIELD = 'm3dPartKey';
 /** `userData` field holding a part's visibility at load time (VW-88). */
 export const BASE_VISIBLE_FIELD = 'm3dBaseVisible';
+/** `userData` field saying whether a part can be clicked (VW-92). */
+export const INTERACTIVE_FIELD = 'm3dInteractive';
 
 function isMesh(object: Object3D): object is Mesh {
   return (object as Mesh).isMesh === true;
