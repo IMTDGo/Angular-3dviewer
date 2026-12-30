@@ -21,8 +21,13 @@ The `m3d-viewer` component shows one 3D model in a canvas that fills its contain
 - **Hide unselected:** one switch hides every part outside the selection.
 - **Shared selection:** selection lives in a small store that your own panels can read and write; the view follows it.
 - **Materials:** the materials that come with the model are kept. Non-standard ones are converted to a standard PBR material.
+- **Lighting:** four looks to choose from (standard studio, dark studio, dramatic, clean white). Each one sets the lights, the ground, the shadows, the exposure and the tone curve together.
+- **Environments:** a studio that is generated in code and needs no image file, plus presets that light the scene from an HDR image and show it as the background.
+- **Ground and shadows:** a paper backdrop that fades out, one shadow-casting key light, and a soft contact shadow under the model. With an image environment the ground shows only the shadows.
+- **Tone mapping:** AgX, ACES, neutral, Cineon or linear, with exposure, applied once at the end together with anti-aliasing.
 - **Loading:** download progress, typed errors, and safe replacement. A new source aborts the load in progress, and the model on screen stays until the new one is ready.
 - **Rendering on demand:** a still scene draws nothing, and a hidden tab stops the loop.
+- **Robustness:** a lost graphics context is picked up again when the browser restores it, and a device without half-float render targets falls back to direct drawing.
 - **Layout:** the canvas follows the size of its container.
 - **No backend:** the host page supplies the model. The viewer opens no dialog and calls no server on its own.
 
@@ -46,7 +51,9 @@ npm install
 npm start
 ```
 
-Open `http://localhost:4200`, then open a model file from your computer or load the built-in sample model.
+Open `http://localhost:4200`, then open a model file from your computer or load the built-in sample model. The two menus switch the environment and the lighting.
+
+The environment images of the demo are in `projects/demo/public/hdri`. They come from Poly Haven under CC0; [ASSETS.md](ASSETS.md) lists every file with its source.
 
 ## Use the component
 
@@ -111,6 +118,9 @@ The viewer takes the size of its container, so give the container a height.
 | `selection` | A `SelectionStore` to share with your panels. The viewer creates its own when absent. |
 | `panels` | A `PanelStateStore` to share with your page. The viewer creates its own when absent. |
 | `hooks` | Callbacks: `confirmLeaveEdit` is asked before the active part changes, `notify` receives messages for the user. |
+| `environment` | Key of the environment preset, for example `'studio'` or `'sunset'`. |
+| `lightGroup` | Key of the light group: `'studio-standard'`, `'studio-dark'`, `'dramatic'` or `'clean-white'`. |
+| `environmentSource` | Where environment images come from, read once. See [Lighting and environments](#lighting-and-environments). |
 | `emptyTitle`, `emptyDescription`, `emptyActionLabel` | Texts shown while there is no model. |
 
 ### Outputs
@@ -124,6 +134,8 @@ The viewer takes the size of its container, so give the container a height.
 | `selectionChange` | `{ activeKey, selectedKeys }`: what the view shows as selected. |
 | `hiddenPartsChange` | Keys of the parts that are not shown. |
 | `notice` | A message for the user, for example that a part switch has to wait. |
+| `lightingChange` | `{ environment, lightGroup, environmentLoading, degraded }` |
+| `environmentError` | `{ key, error }`: the image of an environment could not be loaded. The earlier environment stays. |
 
 ### Methods and state
 
@@ -140,7 +152,10 @@ Get the component with a template reference or `viewChild`.
 | `updateCameraSettings(patch)` | Changes focal length, sensor size or sensor fit. |
 | `setLoading(loading, progress?)` | Shows progress before you have a model to hand over. |
 | `requestRender()` | Asks for a redraw after you changed the scene yourself. |
-| `core` | The framework-free viewer behind the component, with `scene`, `camera`, `partKeys`, `getPart(key)`, `selection`, `panels`, `hoverPartKey` and `hiddenPartKeys`. |
+| `lighting()` | A signal with the environment and light group in use, whether an image is loading, and whether post-processing is unavailable. |
+| `environments()`, `lightGroups()` | What a menu can offer: key, label and category or description. |
+| `selectEnvironment(key)`, `selectLightGroup(key)` | Switch. Both return a promise that resolves to whether the choice is now in use. |
+| `core` | The framework-free viewer behind the component, with `scene`, `camera`, `lighting`, `partKeys`, `getPart(key)`, `selection`, `panels`, `hoverPartKey` and `hiddenPartKeys`. |
 
 ### Settings
 
@@ -153,7 +168,7 @@ Pass any subset as `[config]`.
 | `keepModelMaterials` | `true` | Keep the materials that come with the model. |
 | `formatUnitCm` | `{}` | Centimeters per model unit by format, for example `{ obj: 100 }`. |
 | `gridShownInitially` | `true` | Whether the grid starts visible. |
-| `canvasBackground` | `0x1e1e1e` | Background color of the scene. |
+| `canvasBackground` | `0x1e1e1e` | Background color of the scene when the studio lighting is switched off. With it, the light group sets the background. |
 | `orbitDampingFactor` | `0.25` | Damping of the orbit controls. |
 | `partKeyResolver` | none | A function that derives a part key from a part name. |
 | `partInteractiveCheck` | none | A function that says, by part key, whether a part can be clicked. Every part can when absent. |
@@ -190,6 +205,67 @@ constructor() {
 | `FEATURE_PART_INFO` | Selects that one part. | Keeps the selection. |
 
 Your own part list can drive the same store: `selection.select(key)`, `selection.add(key)`, `selection.remove(key)` and `selection.clearMaterial()`. The outline in the view follows.
+
+### Lighting and environments
+
+The viewer lights the scene on its own: the generated studio with the standard look. A light group changes the look and keeps the environment; an environment changes where the light comes from and keeps the look.
+
+```html
+<m3d-viewer
+  #viewer
+  [model]="model()"
+  [environmentSource]="environmentSource"
+  environment="sunset"
+  lightGroup="dramatic"
+  (environmentError)="onEnvironmentError($event)"
+/>
+
+<select #menu (change)="viewer.selectEnvironment(menu.value)">
+  @for (option of viewer.environments(); track option.key) {
+    <option [value]="option.key" [selected]="option.key === viewer.lighting()?.environment">{{ option.label }}</option>
+  }
+</select>
+```
+
+```ts
+import { environmentSourceFromBaseUrl } from '@mki-ng/m3d/engine';
+
+// Each preset names a file; this looks for it below one address.
+readonly environmentSource = environmentSourceFromBaseUrl('assets/hdri');
+```
+
+The package ships no images. The built-in presets expect these Radiance `.hdr` files, which you host yourself:
+
+| Key | File |
+| --- | --- |
+| `studio` | None. Generated in code. |
+| `photo-studio` | `monochrome_studio_02_1k.hdr` |
+| `sunset` | `venice_sunset_1k.hdr` |
+| `forest-sunrise` | `spruit_sunrise_1k.hdr` |
+| `overcast` | `pedestrian_overpass_1k.hdr` |
+| `sunny` | `quarry_01_1k.hdr` |
+| `beach-sunrise` | `blouberg_sunrise_2_1k.hdr` |
+| `night` | `moonless_golf_1k.hdr` |
+
+Without an environment source only `studio` is offered. An image is downloaded the first time its preset is chosen and kept for later switches. While it downloads the picture stays as it was; lights, ground and environment then switch together. When the download fails, `environmentError` fires and the earlier environment stays in use.
+
+An environment source is a function `(key, preset) => string | Blob | ArrayBuffer | null`, so images can also come from memory. To use your own presets or looks, provide `M3D_VIEWER_OPTIONS` with `lightingOptions: { environments, lightGroups }`; `DEFAULT_ENVIRONMENT_PRESETS` and `DEFAULT_LIGHT_GROUPS` show the shape.
+
+Single values can be changed without switching the look:
+
+```ts
+import { StudioLighting } from '@mki-ng/m3d/engine';
+
+const lighting = this.viewer().core?.lighting;
+if (lighting instanceof StudioLighting) {
+  lighting.updateSettings((settings) => {
+    settings.tone.exposure = 1.3;
+    settings.rig.shadow.strength = 0.5;
+    // Draw at up to twice the CSS resolution on high-density screens.
+    settings.quality.tier = 'high';
+  });
+}
+```
 
 ### Styling
 
@@ -228,10 +304,28 @@ viewer.setModel('models/chair.glb');
 viewer.dispose();
 ```
 
+To drive the lighting, create it yourself and hand it over:
+
+```ts
+import { StudioLighting, ViewerCore, environmentSourceFromBaseUrl } from '@mki-ng/m3d/engine';
+
+const lighting = new StudioLighting({ environmentSource: environmentSourceFromBaseUrl('hdri') });
+const viewer = new ViewerCore(document.querySelector<HTMLElement>('#stage')!, { lighting });
+viewer.init();
+
+lighting.subscribe((state) => console.log(state.environment, state.lightGroup));
+await lighting.selectLightGroup('clean-white');
+await lighting.selectEnvironment('sunset');
+```
+
+Pass `lighting: null` for a plain scene with two lights and no post-processing.
+
 ## Known limits
 
 - Compressed glTF (Draco, KTX2, Meshopt) is not supported.
-- Lighting is a plain ambient light plus one directional light. There are no shadows and no post-processing.
+- There is no ambient occlusion, bloom, depth of field or progressive refinement yet, so shadows keep a narrow edge.
+- The default quality draws at the CSS resolution, also on high-density screens. Set `quality.tier` to `'high'` for up to twice that.
+- Screenshots are not available yet.
 - Animations, skeletons, and the cameras inside a model file are ignored. The outline follows a part's position, not skinning or morph targets.
 - There is no part list, toolbar or material panel yet; selection is driven by clicks in the view or by your own code.
 
@@ -240,9 +334,10 @@ viewer.dispose();
 | Path | Contents |
 | --- | --- |
 | `projects/mki-ng/m3d/data` | `@mki-ng/m3d/data`: material data utilities, plain TypeScript. |
-| `projects/mki-ng/m3d/engine` | `@mki-ng/m3d/engine`: the viewer core, three.js only. |
+| `projects/mki-ng/m3d/engine` | `@mki-ng/m3d/engine`: the viewer core, lighting and rendering, three.js only. |
 | `projects/mki-ng/m3d/viewer` | `@mki-ng/m3d/viewer`: the Angular component. |
-| `projects/demo` | The demo application. |
+| `projects/demo` | The demo application, with its environment images in `public/hdri`. |
+| `ASSETS.md` | Source and license of every third-party file in the repository. |
 | `scripts` | Checks run by the npm scripts below. |
 
 ## Development

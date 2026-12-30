@@ -28,15 +28,17 @@ import {
   BasicLightRig,
   BasicRenderPipeline,
   type LightRig,
+  type ViewerLighting,
   type MaterialEngineHooks,
   type RenderPipeline,
   type ViewerRenderer,
 } from './collaborators';
 import { resolveViewerConfig, type ViewerConfig } from './config';
+import { StudioLighting, type StudioLightingOptions } from '../lighting/studio-lighting';
 import { createLoopState, decideFrame, type FrameAction, type LoopState } from './frame-decision';
 import { decideFormat } from './model-format';
 import { createDefaultModelLoaders, resolveUnitCm, type ModelLoaderRegistry } from './model-loaders';
-import { applyModelTransform } from './model-measure';
+import { applyModelTransform, type ModelMetrics } from './model-measure';
 import {
   assignPartKeys,
   BASE_VISIBLE_FIELD,
@@ -139,6 +141,13 @@ export interface ModelLoadOptions {
 export interface ViewerCoreOptions {
   config?: Partial<ViewerConfig> | null;
   loaders?: ModelLoaderRegistry;
+  /**
+   * Lighting and rendering. Absent: the viewer creates the studio lighting. `null`: a plain
+   * stand-in with two lights and no post-processing, also used when `lightRig` or `pipeline` is given.
+   */
+  lighting?: ViewerLighting | null;
+  /** Options for the studio lighting the viewer creates itself. */
+  lightingOptions?: StudioLightingOptions;
   lightRig?: LightRig;
   pipeline?: RenderPipeline;
   materialEngine?: MaterialEngineHooks;
@@ -184,6 +193,8 @@ export class ViewerCore {
   readonly selection: SelectionStore;
   readonly panels: PanelStateStore;
 
+  /** Lighting and rendering as one unit; `null` when the plain stand-ins are in use. */
+  readonly lighting: ViewerLighting | null;
   private readonly rig: LightRig;
   private readonly pipeline: RenderPipeline;
   private readonly materialEngine: MaterialEngineHooks;
@@ -235,6 +246,7 @@ export class ViewerCore {
   private press: { id: number; x: number; y: number } | null = null;
   private hiddenKeys: string[] = [];
   private hideSuspended = false;
+  private contextLost = false;
   private boundsReady = false;
   private idleHandle: unknown = null;
 
@@ -244,8 +256,14 @@ export class ViewerCore {
   ) {
     this.config = resolveViewerConfig(options.config);
     this.loaders = options.loaders ?? createDefaultModelLoaders();
-    this.rig = options.lightRig ?? new BasicLightRig();
-    this.pipeline = options.pipeline ?? new BasicRenderPipeline();
+    this.lighting =
+      options.lighting !== undefined
+        ? options.lighting
+        : options.lightRig || options.pipeline
+          ? null
+          : new StudioLighting(options.lightingOptions);
+    this.rig = this.lighting?.rig ?? options.lightRig ?? new BasicLightRig();
+    this.pipeline = this.lighting?.pipeline ?? options.pipeline ?? new BasicRenderPipeline();
     this.materialEngine = options.materialEngine ?? {};
     this.createRenderer =
       options.createRenderer ??
@@ -428,8 +446,8 @@ export class ViewerCore {
     // 5. Hardware capabilities for the texture cache.
     this.materialEngine.setMaxAnisotropy?.(renderer.capabilities.getMaxAnisotropy());
 
-    // 6. Lights.
-    this.rig.attach(scene);
+    // 6. Lights. A lighting unit adds its own rig when it is initialized, further down.
+    if (!this.lighting) this.rig.attach(scene, renderer);
 
     // 7. Grid.
     const grid = (this.grid = new GridHelper(
@@ -458,8 +476,23 @@ export class ViewerCore {
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointerup', this.onPointerUp);
 
+    canvas.addEventListener('webglcontextlost', this.onContextLost);
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored);
+
     // 9. Render pipeline.
-    this.pipeline.init(renderer, scene, camera);
+    if (this.lighting) {
+      this.lighting.init({
+        renderer,
+        scene,
+        camera,
+        requestRender: () => this.requestRender(),
+        invalidateShadows: () => {
+          this.loop.shadowsDirty = true;
+        },
+      });
+    } else {
+      this.pipeline.init(renderer, scene, camera);
+    }
     this.pipeline.setSize(width, height);
     this.pipeline.setCameraSettings(this.currentState.cameraSettings);
 
@@ -604,13 +637,20 @@ export class ViewerCore {
       canvas.removeEventListener('pointerleave', this.onPointerLeave);
       canvas.removeEventListener('pointerdown', this.onPointerDown);
       canvas.removeEventListener('pointerup', this.onPointerUp);
+      canvas.removeEventListener('webglcontextlost', this.onContextLost);
+      canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     }
 
     if (this.initialized) this.materialEngine.sceneWillUnload?.();
     this.removeModel();
     controls?.dispose();
-    this.pipeline.dispose();
-    this.rig.dispose();
+    // After the model's resources, before the renderer: pipeline, rig, environment.
+    if (this.lighting) {
+      this.lighting.dispose();
+    } else {
+      this.pipeline.dispose();
+      this.rig.dispose();
+    }
 
     const renderer = this.rendererRef;
     if (renderer) {
@@ -672,6 +712,11 @@ export class ViewerCore {
     if (!this.loop.tabVisible) return;
     // Damping only settles when the controls are updated every frame, drawn or not.
     this.controlsRef?.update();
+    // Nothing can be drawn without a graphics context; pending work waits for it to return.
+    if (this.contextLost) {
+      this.frameHandle = this.requestFrame(this.tick);
+      return;
+    }
     this.performFrame(
       decideFrame(this.loop, {
         now: this.now(),
@@ -765,6 +810,21 @@ export class ViewerCore {
     this.loop.pointerActive = false;
     this.loop.needsRender = true;
     this.publishWorldCenterDepth();
+  };
+
+  /** Keeps the browser from giving up on the context, so that it can come back. */
+  private readonly onContextLost = (event: Event): void => {
+    event.preventDefault();
+    this.contextLost = true;
+  };
+
+  private readonly onContextRestored = (): void => {
+    this.contextLost = false;
+    this.lighting?.contextRestored?.();
+    this.outline.invalidate();
+    this.loop.shadowsDirty = true;
+    this.rig.invalidateContactShadows();
+    this.requestRender();
   };
 
   private readonly onVisibilityChange = (): void => {
@@ -976,8 +1036,13 @@ export class ViewerCore {
     this.materialEngine.registerModel?.(root, { unitCm });
 
     // 13-14. Lights and grid follow the model.
-    const metrics = this.rig.alignToModel(root);
-    this.pipeline.setModelRadius(metrics.radius);
+    let metrics: ModelMetrics;
+    if (this.lighting) {
+      metrics = this.lighting.modelReady(root);
+    } else {
+      metrics = this.rig.alignToModel(root);
+      this.pipeline.setModelRadius(metrics.radius);
+    }
     if (this.grid) this.grid.position.y = metrics.floorY + metrics.radius * this.config.gridLiftRatio;
 
     this.emit('loadComplete', { partKeys: this.partKeys, unitCm, scaleFactor, millimetersPerUnit });
@@ -1001,6 +1066,7 @@ export class ViewerCore {
     this.removeModel();
     this.selection.clearModelParts();
     this.rig.invalidateContactShadows();
+    this.lighting?.modelRemoved();
     this.setState({
       hasModel: false,
       loading: false,

@@ -37,7 +37,8 @@ export type ViewerRenderer = Pick<
 >;
 
 export interface LightRig {
-  attach(scene: Scene): void;
+  /** Adds the rig to the scene. A rig that draws into buffers of its own also needs the renderer. */
+  attach(scene: Scene, renderer?: ViewerRenderer): void;
   /** Measures the model and moves lights and ground to fit it. */
   alignToModel(root: Object3D): ModelMetrics;
   beginAccumulation(): void;
@@ -65,6 +66,33 @@ export interface RenderPipeline {
   renderInteractive(): void;
   renderAccumulationSample(): void;
   replayFrozen(): void;
+  dispose(): void;
+}
+
+/** What the viewer hands to its lighting when the scene exists. */
+export interface LightingContext {
+  renderer: ViewerRenderer;
+  scene: Scene;
+  camera: PerspectiveCamera;
+  /** Asks for the scene to be drawn again. */
+  requestRender(): void;
+  /** Marks the shadow map for a redraw with the next drawn frame. */
+  invalidateShadows(): void;
+}
+
+/**
+ * Lighting and rendering as one unit. It owns a rig and a pipeline, which the viewer drives frame
+ * by frame, and is told when the scene exists and when a model arrives or leaves.
+ */
+export interface ViewerLighting {
+  readonly rig: LightRig;
+  readonly pipeline: RenderPipeline;
+  init(context: LightingContext): void;
+  /** The model is in the scene. Returns its measurements. */
+  modelReady(root: Object3D): ModelMetrics;
+  modelRemoved(): void;
+  /** The graphics context was lost and has come back. */
+  contextRestored?(): void;
   dispose(): void;
 }
 

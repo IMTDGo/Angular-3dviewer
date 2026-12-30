@@ -20,9 +20,15 @@ import {
   cloneCameraSettings,
   DEFAULT_CAMERA_SETTINGS,
   DEFAULT_VIEWER_CONFIG,
+  StudioLighting,
   ViewerCore,
   type CameraSettingsPatch,
   type DownloadProgress,
+  type EnvironmentError,
+  type EnvironmentOption,
+  type EnvironmentSource,
+  type LightGroupOption,
+  type LightingState,
   type ModelLoadedInfo,
   type ModelLoadError,
   type ModelLoaderRegistry,
@@ -74,6 +80,9 @@ const INITIAL_STATE: ViewerState = {
     '[attr.data-loading]': 'state().loading',
     '[attr.data-grid]': "state().gridVisible ? 'on' : 'off'",
     '[attr.data-hide-unselected]': "state().hideUnselected ? 'on' : 'off'",
+    '[attr.data-environment]': 'lighting()?.environment',
+    '[attr.data-light-group]': 'lighting()?.lightGroup',
+    '[attr.data-environment-loading]': 'lighting()?.environmentLoading',
   },
 })
 export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
@@ -91,6 +100,12 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() panels: PanelStateStore | null | undefined = null;
   /** Callbacks the viewer asks the host through. Read once, when the view is created. */
   @Input() hooks: ViewerHooks | null | undefined = null;
+  /** Key of the environment preset to light the scene with. */
+  @Input() environment: string | null | undefined = null;
+  /** Key of the light group that sets the look. */
+  @Input() lightGroup: string | null | undefined = null;
+  /** Where the images of environment presets come from. Read once, when the view is created. */
+  @Input() environmentSource: EnvironmentSource | null | undefined = null;
   @Input() emptyTitle = 'No model loaded';
   @Input() emptyDescription = 'Load a 3D model to get started.';
   @Input() emptyActionLabel = 'Load model';
@@ -106,13 +121,20 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
   readonly hiddenPartsChange = output<string[]>();
   /** The viewer has a message for the user. */
   readonly notice = output<ViewerNotice>();
+  /** The environment, the light group or the loading flag changed. */
+  readonly lightingChange = output<LightingState>();
+  /** The image of an environment could not be loaded; the earlier environment stays. */
+  readonly environmentError = output<EnvironmentError>();
 
   private readonly viewerState = signal<ViewerState>(INITIAL_STATE);
   private readonly initFailure = signal<string | null>(null);
+  private readonly lightingState = signal<LightingState | null>(null);
   /** Everything the viewer publishes about itself. */
   readonly state = this.viewerState.asReadonly();
   /** Set when the 3D view could not be created, for example without WebGL. */
   readonly initError = this.initFailure.asReadonly();
+  /** Environment and light group in use; `null` when the viewer runs without the studio lighting. */
+  readonly lighting = this.lightingState.asReadonly();
 
   @ViewChild('canvasHost', { static: true }) private readonly canvasHost!: ElementRef<HTMLElement>;
 
@@ -128,6 +150,8 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['model'] && this.viewerCore) this.viewerCore.setModel(this.model, { unitCm: this.unitCm });
+    if (changes['environment'] && this.environment) void this.selectEnvironment(this.environment);
+    if (changes['lightGroup'] && this.lightGroup) void this.selectLightGroup(this.lightGroup);
   }
 
   ngAfterViewInit(): void {
@@ -138,6 +162,9 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
     if (this.selection) options.selection = this.selection;
     if (this.panels) options.panels = this.panels;
     if (this.hooks) options.hooks = { ...options.hooks, ...this.hooks };
+    if (this.environmentSource) {
+      options.lightingOptions = { ...options.lightingOptions, environmentSource: this.environmentSource };
+    }
     // The render loop and every DOM listener of the viewer stay outside change detection.
     this.zone.runOutsideAngular(() => {
       const core = new ViewerCore(this.canvasHost.nativeElement, options);
@@ -150,6 +177,20 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
       core.on('hiddenPartsChange', (keys) => this.zone.run(() => this.hiddenPartsChange.emit(keys)));
       core.on('notice', (notice) => this.zone.run(() => this.notice.emit(notice)));
       this.viewerState.set(core.state);
+      const studio = this.studio;
+      if (studio) {
+        // Choices made before the view exists are recorded here and applied when it starts.
+        if (this.environment) void studio.selectEnvironment(this.environment);
+        if (this.lightGroup) void studio.selectLightGroup(this.lightGroup);
+        this.lightingState.set(studio.state);
+        studio.subscribe((state) =>
+          this.zone.run(() => {
+            this.lightingState.set(state);
+            this.lightingChange.emit(state);
+          }),
+        );
+        studio.onEnvironmentError((error) => this.zone.run(() => this.environmentError.emit(error)));
+      }
       core.setModel(this.model, { unitCm: this.unitCm });
       try {
         core.init();
@@ -202,5 +243,34 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
   /** Asks again which parts can be clicked, after the data behind that answer changed. */
   refreshPartFlags(): void {
     this.viewerCore?.refreshPartFlags();
+  }
+
+  /** The environment presets a menu can offer, in order. */
+  environments(): EnvironmentOption[] {
+    return this.studio?.environments() ?? [];
+  }
+
+  /** The light groups a menu can offer, in order. */
+  lightGroups(): LightGroupOption[] {
+    return this.studio?.lightGroups() ?? [];
+  }
+
+  /** Lights the scene with an environment preset. Resolves to whether it is now in use. */
+  selectEnvironment(key: string): Promise<boolean> {
+    const studio = this.studio;
+    if (!studio) return Promise.resolve(false);
+    return this.zone.runOutsideAngular(() => studio.selectEnvironment(key));
+  }
+
+  /** Sets the look with a light group; the environment stays. */
+  selectLightGroup(key: string): Promise<boolean> {
+    const studio = this.studio;
+    if (!studio) return Promise.resolve(false);
+    return this.zone.runOutsideAngular(() => studio.selectLightGroup(key));
+  }
+
+  private get studio(): StudioLighting | null {
+    const lighting = this.viewerCore?.lighting;
+    return lighting instanceof StudioLighting ? lighting : null;
   }
 }

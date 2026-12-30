@@ -3,6 +3,8 @@ import {
   FEATURE_MATERIAL,
   PanelStateStore,
   SelectionStore,
+  environmentSourceFromBaseUrl,
+  type EnvironmentError,
   type ModelLoadedInfo,
   type ModelLoadError,
   type ModelSource,
@@ -22,6 +24,9 @@ export class AppComponent {
   readonly status = signal('');
   readonly error = signal<string | null>(null);
   readonly picked = signal('');
+
+  /** Environment images are static files of this site, fetched when a preset is first chosen. */
+  readonly environmentSource = environmentSourceFromBaseUrl('hdri');
 
   /** Selection and panel state, shared with the viewer. */
   readonly selection = new SelectionStore();
@@ -61,6 +66,10 @@ export class AppComponent {
 
   onError(error: ModelLoadError): void {
     this.error.set(error.message);
+  }
+
+  onEnvironmentError(error: EnvironmentError): void {
+    this.error.set(`Could not load the "${error.key}" environment.`);
   }
 
   onSelection(change: SelectionChange): void {

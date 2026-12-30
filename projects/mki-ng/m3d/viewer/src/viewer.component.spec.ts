@@ -68,6 +68,8 @@ describe('M3dViewerComponent', () => {
     zoneAtFrameRequest = [];
     const options: ViewerCoreOptions = {
       createRenderer: () => renderer,
+      // The fake renderer cannot run the studio lighting.
+      lighting: null,
       requestFrame: (callback) => {
         zoneAtFrameRequest.push(NgZone.isInAngularZone());
         return frames.request(callback);
@@ -159,7 +161,7 @@ describe('M3dViewerComponent', () => {
       providers: [
         {
           provide: M3D_VIEWER_OPTIONS,
-          useValue: { createRenderer: () => renderer, requestFrame: frames.request, cancelFrame: frames.cancel },
+          useValue: { createRenderer: () => renderer, lighting: null, requestFrame: frames.request, cancelFrame: frames.cancel },
         },
       ],
     });

@@ -14,6 +14,36 @@
       Clear
     </button>
   </div>
+  @if (viewer.lighting(); as lighting) {
+    <div class="demo-actions">
+      <label class="demo-field">
+        <span>Environment</span>
+        <select
+          #environmentSelect
+          aria-label="Environment"
+          [attr.aria-busy]="lighting.environmentLoading"
+          (change)="error.set(null); viewer.selectEnvironment(environmentSelect.value)"
+        >
+          @for (option of viewer.environments(); track option.key) {
+            <option [value]="option.key" [selected]="option.key === lighting.environment">{{ option.label }}</option>
+          }
+        </select>
+      </label>
+      <label class="demo-field">
+        <span>Lighting</span>
+        <select #lightGroupSelect aria-label="Lighting" (change)="viewer.selectLightGroup(lightGroupSelect.value)">
+          @for (option of viewer.lightGroups(); track option.key) {
+            <option [value]="option.key" [selected]="option.key === lighting.lightGroup" [title]="option.description">
+              {{ option.label }}
+            </option>
+          }
+        </select>
+      </label>
+      @if (lighting.environmentLoading) {
+        <span class="demo-hint" role="status">Loading environment…</span>
+      }
+    </div>
+  }
   <p class="demo-status" aria-live="polite">
     @if (error(); as message) {
       <span class="demo-error">{{ message }}</span>
@@ -42,11 +72,13 @@
     [model]="model()"
     [selection]="selection"
     [panels]="panels"
+    [environmentSource]="environmentSource"
     emptyDescription="Open a GLB, glTF, FBX or OBJ file from your computer, or try the sample model."
     emptyActionLabel="Open file…"
     (modelRequest)="fileInput.click()"
     (modelLoad)="onLoad($event)"
     (modelError)="onError($event)"
+    (environmentError)="onEnvironmentError($event)"
     (selectionChange)="onSelection($event)"
   />
 </main>
