@@ -1,0 +1,17 @@
+:root {
+  color-scheme: dark;
+  --demo-text: #e6e9ed;
+  --demo-muted: #9aa4b2;
+  --demo-surface: #1c2024;
+  --demo-control: #262b31;
+  --demo-control-hover: #313840;
+  --demo-border: #343a42;
+  --demo-danger: #ff8a7a;
+}
+
+body {
+  margin: 0;
+  background: rgb(30, 30, 30);
+  color: var(--demo-text);
+  font: 1rem/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}

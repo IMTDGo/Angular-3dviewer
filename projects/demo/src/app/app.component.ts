@@ -1,0 +1,47 @@
+import { Component, signal } from '@angular/core';
+import type { ModelLoadedInfo, ModelLoadError, ModelSource } from '@mki-ng/m3d/engine';
+import { M3dViewerComponent } from '@mki-ng/m3d/viewer';
+import { createSampleModel } from './sample-model';
+
+@Component({
+  selector: 'demo-root',
+  imports: [M3dViewerComponent],
+  templateUrl: './app.component.html',
+  styleUrl: './app.component.css',
+})
+export class AppComponent {
+  readonly model = signal<ModelSource | null>(null);
+  readonly status = signal('');
+  readonly error = signal<string | null>(null);
+
+  onFileSelected(input: HTMLInputElement): void {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    this.error.set(null);
+    this.model.set(file);
+  }
+
+  loadSample(): void {
+    this.error.set(null);
+    // The viewer takes ownership of the object, so every load gets a fresh one.
+    this.model.set({ src: createSampleModel(), unitCm: 1 });
+  }
+
+  clear(): void {
+    this.error.set(null);
+    this.status.set('');
+    this.model.set(null);
+  }
+
+  onLoad(info: ModelLoadedInfo): void {
+    const parts = info.partKeys.length;
+    this.status.set(
+      `${parts} ${parts === 1 ? 'part' : 'parts'} · 1 model unit = ${info.unitCm} cm · scale × ${info.scaleFactor.toPrecision(3)}`,
+    );
+  }
+
+  onError(error: ModelLoadError): void {
+    this.error.set(error.message);
+  }
+}

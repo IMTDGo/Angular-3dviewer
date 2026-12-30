@@ -1,0 +1,41 @@
+<header class="demo-bar">
+  <h1 class="demo-title">&#64;mki-ng/m3d</h1>
+  <div class="demo-actions">
+    <button type="button" (click)="fileInput.click()">Open file…</button>
+    <button type="button" (click)="loadSample()">Sample model</button>
+    <button type="button" [disabled]="!viewer.state().hasModel" (click)="viewer.toggleGrid()">
+      Grid {{ viewer.state().gridVisible ? 'on' : 'off' }}
+    </button>
+    <button type="button" [disabled]="!viewer.state().hasModel" (click)="viewer.resetView()">Reset view</button>
+    <button type="button" [disabled]="!viewer.state().hasModel && !viewer.state().loading" (click)="clear()">
+      Clear
+    </button>
+  </div>
+  <p class="demo-status" aria-live="polite">
+    @if (error(); as message) {
+      <span class="demo-error">{{ message }}</span>
+    } @else {
+      {{ status() }}
+    }
+  </p>
+  <input
+    #fileInput
+    class="demo-file"
+    type="file"
+    accept=".glb,.gltf,.fbx,.obj"
+    aria-label="Model file"
+    (change)="onFileSelected(fileInput)"
+  />
+</header>
+
+<main class="demo-stage">
+  <m3d-viewer
+    #viewer
+    [model]="model()"
+    emptyDescription="Open a GLB, glTF, FBX or OBJ file from your computer, or try the sample model."
+    emptyActionLabel="Open file…"
+    (modelRequest)="fileInput.click()"
+    (modelLoad)="onLoad($event)"
+    (modelError)="onError($event)"
+  />
+</main>

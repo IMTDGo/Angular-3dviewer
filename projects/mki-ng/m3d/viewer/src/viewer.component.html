@@ -1,0 +1,33 @@
+<div #canvasHost class="m3d-viewer__canvas"></div>
+@if (!state().hasModel) {
+  <div class="m3d-viewer__empty">
+    @if (state().loading) {
+      <div class="m3d-viewer__progress">
+        <span class="m3d-viewer__progress-text">Loading model... {{ state().progress }}%</span>
+        <progress
+          class="m3d-viewer__progress-bar"
+          max="100"
+          [value]="state().progress"
+          aria-label="Model loading progress"
+        ></progress>
+      </div>
+    } @else {
+      <svg class="m3d-viewer__empty-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 13 6 5h12l3 8v6H3z" />
+        <path d="M3 13h5l1 3h6l1-3h5" />
+      </svg>
+      <div class="m3d-viewer__empty-copy">
+        <p class="m3d-viewer__empty-title">{{ emptyTitle }}</p>
+        <p class="m3d-viewer__empty-text">{{ initError() ?? emptyDescription }}</p>
+      </div>
+      <button type="button" class="m3d-viewer__empty-action" (click)="modelRequest.emit()">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 16V4" />
+          <path d="m7 9 5-5 5 5" />
+          <path d="M4 20h16" />
+        </svg>
+        {{ emptyActionLabel }}
+      </button>
+    }
+  </div>
+}

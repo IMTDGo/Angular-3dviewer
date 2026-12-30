@@ -1,0 +1,13 @@
+# @mki-ng/m3d
+
+An Angular 3D model viewer built on three.js.
+
+| Entry point | Contents |
+| --- | --- |
+| `@mki-ng/m3d/viewer` | The `m3d-viewer` Angular component. |
+| `@mki-ng/m3d/engine` | The viewer core, without a UI framework. |
+| `@mki-ng/m3d/data` | Material data utilities, plain TypeScript. |
+
+Documentation and source: <https://github.com/doristien1208/Angular-3dviewer>
+
+License: MIT

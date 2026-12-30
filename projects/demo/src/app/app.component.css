@@ -1,0 +1,74 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.demo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 50px;
+  padding: 8px 16px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--demo-border);
+  background: var(--demo-surface);
+}
+
+.demo-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.demo-actions button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--demo-border);
+  border-radius: 6px;
+  background: var(--demo-control);
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.demo-actions button:hover:not(:disabled) {
+  background: var(--demo-control-hover);
+}
+
+.demo-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.demo-status {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+  color: var(--demo-muted);
+  font-size: 0.8125rem;
+  text-align: right;
+}
+
+.demo-error {
+  color: var(--demo-danger);
+}
+
+.demo-file {
+  display: none;
+}
+
+.demo-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
