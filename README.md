@@ -51,7 +51,7 @@ npm install
 npm start
 ```
 
-Open `http://localhost:4200`, then open a model file from your computer or load the built-in sample model. The two menus switch the environment and the lighting.
+Open `http://localhost:4200` , then open a model file from your computer or load the built-in sample model. The two menus switch the environment and the lighting.
 
 The environment images of the demo are in `projects/demo/public/hdri`. They come from Poly Haven under CC0; [ASSETS.md](ASSETS.md) lists every file with its source.
 
