@@ -12,6 +12,16 @@
       <span class="demo-error">{{ message }}</span>
     } @else {
       {{ status() }}
+      @if (materialLoading().loading) {
+        <span class="demo-hint" role="status">
+          Loading materials{{ materialLoading().progress === null ? '…' : ' ' + materialLoading().progress + '%' }}
+        </span>
+      }
+      @if (failedTextures() > 0) {
+        <span class="demo-error demo-hint">
+          {{ failedTextures() }} {{ failedTextures() === 1 ? 'texture' : 'textures' }} failed to load
+        </span>
+      }
       @if (viewer.lighting()?.environmentLoading) {
         <span class="demo-hint" role="status">Loading environment…</span>
       } @else if (picked()) {
@@ -29,6 +39,20 @@
     aria-label="Model file"
     (change)="onFileSelected(fileInput)"
   />
+  @if (viewer.state().hasModel) {
+    <div class="demo-materials" role="group" aria-label="Sample materials">
+      <span class="demo-materials-label">
+        Material for <strong>{{ targetLabel() }}</strong>
+      </span>
+      @for (sample of sampleMaterials; track sample.id) {
+        <button type="button" class="demo-material" (click)="applyMaterial(sample)">
+          <span class="demo-swatch" [style.background]="sample.swatch" aria-hidden="true"></span>
+          {{ sample.label }}
+        </button>
+      }
+      <button type="button" class="demo-material" [disabled]="!canRemove()" (click)="removeMaterial()">Remove</button>
+    </div>
+  }
 </header>
 
 <main class="demo-stage">
@@ -38,6 +62,7 @@
     [selection]="selection"
     [panels]="panels"
     [environmentSource]="environmentSource"
+    [materialEngine]="materials"
     emptyDescription="Open a GLB, glTF, FBX or OBJ file from your computer, or try the sample model."
     emptyActionLabel="Open file…"
     (modelRequest)="fileInput.click()"

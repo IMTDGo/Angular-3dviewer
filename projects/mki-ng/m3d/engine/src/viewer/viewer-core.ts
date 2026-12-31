@@ -496,6 +496,17 @@ export class ViewerCore {
     this.pipeline.setSize(width, height);
     this.pipeline.setCameraSettings(this.currentState.cameraSettings);
 
+    // 10. Material engine: where it reports changes, and what the view does about them.
+    this.materialEngine.attachView?.({
+      surface: this.lighting?.surface ?? null,
+      appearanceChanged: () => {
+        this.loop.shadowsDirty = true;
+        this.rig.invalidateContactShadows();
+        this.requestRender();
+      },
+      previewChanged: () => this.requestRender(),
+    });
+
     this.initialized = true;
     this.publishWorldCenterDepth();
 
@@ -641,8 +652,10 @@ export class ViewerCore {
       canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     }
 
-    if (this.initialized) this.materialEngine.sceneWillUnload?.();
+    // The engine hears about the unload first, then the model goes (VW-341).
+    if (this.initialized && !this.modelRoot) this.materialEngine.sceneWillUnload?.();
     this.removeModel();
+    this.materialEngine.detachView?.();
     controls?.dispose();
     // After the model's resources, before the renderer: pipeline, rig, environment.
     if (this.lighting) {
@@ -1051,11 +1064,14 @@ export class ViewerCore {
   private removeModel(): void {
     const root = this.modelRoot;
     if (!root) return;
+    // While the model is still whole, the engine frees the materials it made.
+    this.materialEngine.sceneWillUnload?.();
     this.cancelBoundsSchedule();
     // Outline stand-ins share the geometry that is about to be released (VW-188).
     this.resetOutlineState();
     this.sceneRef?.remove(root);
-    disposeModel(root);
+    // Textures that came out of the engine's cache go back to it (VW-345).
+    disposeModel(root, (texture) => this.materialEngine.releaseTexture?.(texture) === true);
     this.modelRoot = null;
     this.modelBase = null;
   }

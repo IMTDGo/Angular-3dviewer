@@ -145,6 +145,16 @@ export class SurfaceTuner {
     if (this.current) this.applyTo(material, this.current);
   }
 
+  /**
+   * Textures were put on a listed material. Its numbers are untouched, so the baseline stays as
+   * it is and only filtering is brought up to date.
+   */
+  texturesChanged(material: Material): void {
+    if (!this.materials.has(material as MeshStandardMaterial)) return;
+    this.upgradeTextures(material);
+    if (this.current) this.applyTo(material as MeshStandardMaterial, this.current);
+  }
+
   materialReleased(material: Material): void {
     this.materials.delete(material as MeshStandardMaterial);
   }

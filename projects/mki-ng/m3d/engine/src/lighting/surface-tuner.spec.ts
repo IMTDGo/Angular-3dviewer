@@ -245,6 +245,30 @@ describe('SurfaceTuner', () => {
     expect(stranger.roughness).toBeCloseTo(0.3, 9);
   });
 
+  it('MA-380 textures that arrive later are filtered like the rest and move no baseline', () => {
+    const material = new MeshStandardMaterial({ roughness: 0.5 });
+    const settings = { ...neutral(), roughnessBias: 0.2, normalGain: 2 };
+    tuner.modelReady(model(part(material)), 8, settings);
+    expect(material.roughness).toBeCloseTo(0.7, 9);
+
+    const late = texture();
+    material.roughnessMap = late;
+    tuner.texturesChanged(material);
+    tuner.texturesChanged(material);
+    expect(late.minFilter).toBe(LinearMipmapLinearFilter);
+    expect(late.anisotropy).toBe(8);
+    // The adjusted value is not taken for a new raw value.
+    expect(material.roughness).toBeCloseTo(0.7, 9);
+    tuner.apply(neutral());
+    expect(material.roughness).toBeCloseTo(0.5, 9);
+
+    // A material nobody listed is left alone.
+    const stranger = new MeshStandardMaterial({ roughness: 0.1, map: texture() });
+    tuner.texturesChanged(stranger);
+    expect(tuner.has(stranger)).toBeFalse();
+    expect(stranger.map?.minFilter).toBe(LinearFilter);
+  });
+
   it('LR-334 LR-335 released materials leave the list, and clearing drops every reference', () => {
     const a = new MeshStandardMaterial();
     const b = new MeshStandardMaterial();

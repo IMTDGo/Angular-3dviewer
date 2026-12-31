@@ -29,6 +29,7 @@ import {
   type EnvironmentSource,
   type LightGroupOption,
   type LightingState,
+  type MaterialEngineHooks,
   type ModelLoadedInfo,
   type ModelLoadError,
   type ModelLoaderRegistry,
@@ -100,6 +101,8 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() panels: PanelStateStore | null | undefined = null;
   /** Callbacks the viewer asks the host through. Read once, when the view is created. */
   @Input() hooks: ViewerHooks | null | undefined = null;
+  /** The material engine that gives parts their materials. Read once, when the view is created. */
+  @Input() materialEngine: MaterialEngineHooks | null | undefined = null;
   /** Key of the environment preset to light the scene with. */
   @Input() environment: string | null | undefined = null;
   /** Key of the light group that sets the look. */
@@ -164,6 +167,7 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
     if (this.selection) options.selection = this.selection;
     if (this.panels) options.panels = this.panels;
     if (this.hooks) options.hooks = { ...options.hooks, ...this.hooks };
+    if (this.materialEngine) options.materialEngine = this.materialEngine;
     if (this.environmentSource) {
       options.lightingOptions = { ...options.lightingOptions, environmentSource: this.environmentSource };
     }

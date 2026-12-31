@@ -7,6 +7,6 @@
     "types": [],
     "paths": {}
   },
-  "include": ["data/**/*.ts"],
+  "include": ["data/**/*.ts", "seamless/**/*.ts"],
   "exclude": ["**/*.spec.ts"]
 }

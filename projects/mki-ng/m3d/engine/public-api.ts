@@ -1,6 +1,6 @@
 /*
  * Public API surface of @mki-ng/m3d/engine: the 3D view without a UI framework.
- * Depends on three.js and on the data entry point; no Angular.
+ * Depends on three.js and on the pure-logic entry points; no Angular.
  */
 export * from './src/viewer/camera-math';
 export * from './src/viewer/frame-decision';
@@ -26,3 +26,11 @@ export * from './src/lighting/light-rig';
 export * from './src/lighting/surface-tuner';
 export * from './src/lighting/render-pipeline';
 export * from './src/lighting/studio-lighting';
+export * from './src/material/material-config';
+export * from './src/material/observable-value';
+export * from './src/material/texture-cache';
+export * from './src/material/grayscale-texture';
+export * from './src/material/material-build';
+export * from './src/material/tangents';
+export * from './src/material/texture-task';
+export * from './src/material/material-engine';
