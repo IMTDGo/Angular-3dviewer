@@ -10,12 +10,13 @@ import {
   type ModelSource,
   type SelectionChange,
 } from '@mki-ng/m3d/engine';
+import { M3dToolbarComponent } from '@mki-ng/m3d/toolbar';
 import { M3dViewerComponent } from '@mki-ng/m3d/viewer';
 import { createSampleModel } from './sample-model';
 
 @Component({
   selector: 'demo-root',
-  imports: [M3dViewerComponent],
+  imports: [M3dToolbarComponent, M3dViewerComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css',
 })

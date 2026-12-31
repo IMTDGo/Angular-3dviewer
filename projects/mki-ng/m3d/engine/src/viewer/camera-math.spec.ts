@@ -94,7 +94,11 @@ describe('camera math', () => {
       sensorMm: 36,
       dof: { enabled: true, fNumber: 12, focusDistance: 15, focusOnOrigin: false },
     });
-    expect(clampCameraSettings({ ...defaults(), dof: { ...defaults().dof, focusDistance: 1e9 } }).dof.focusDistance).toBe(1e9);
+    const far = { ...defaults(), dof: { ...defaults().dof, focusDistance: 1e9 } };
+    expect(clampCameraSettings(far).dof.focusDistance).toBe(1e9);
+    // With a far plane the manual focus distance stops there.
+    expect(clampCameraSettings(far, 1000).dof.focusDistance).toBe(1000);
+    expect(mergeCameraSettings(defaults(), { dof: { focusDistance: 5000 } }, 15, 1000).dof.focusDistance).toBe(1000);
   });
 
   it('VW-208 VW-209 the six view presets sit 12 units from the target, top and bottom slightly off the pole', () => {
@@ -102,7 +106,8 @@ describe('camera math', () => {
     expect(viewPresetOffset('bottom', 12, 0.001)).toEqual({ x: 0, y: -12, z: 0.001 });
     expect(viewPresetOffset('left', 12, 0.001)).toEqual({ x: -12, y: 0, z: 0 });
     expect(viewPresetOffset('right', 12, 0.001)).toEqual({ x: 12, y: 0, z: 0 });
-    expect(viewPresetOffset('forward', 12, 0.001)).toEqual({ x: 0, y: 0, z: 12 });
+    expect(viewPresetOffset('front', 12, 0.001)).toEqual({ x: 0, y: 0, z: 12 });
+    expect(viewPresetOffset('forward', 12, 0.001)).toBeNull();
     expect(viewPresetOffset('back', 12, 0.001)).toEqual({ x: 0, y: 0, z: -12 });
   });
 

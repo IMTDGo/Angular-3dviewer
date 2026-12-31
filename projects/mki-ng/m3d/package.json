@@ -7,10 +7,16 @@
     "url": "git+https://github.com/doristien1208/Angular-3dviewer.git"
   },
   "peerDependencies": {
+    "@angular/cdk": "^19.2.0",
     "@angular/common": "^19.2.0",
     "@angular/core": "^19.2.0",
     "three": "0.174.0",
     "three-mesh-bvh": "0.9.9"
+  },
+  "peerDependenciesMeta": {
+    "@angular/cdk": {
+      "optional": true
+    }
   },
   "dependencies": {
     "tslib": "^2.3.0"

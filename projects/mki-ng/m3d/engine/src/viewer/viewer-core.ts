@@ -547,7 +547,7 @@ export class ViewerCore {
   /** Merges a partial lens update, clamps it and applies it to the camera (VW-219 to VW-224). */
   updateCameraSettings(patch: CameraSettingsPatch): void {
     const depth = this.cameraRef ? this.computeWorldCenterDepth() : this.currentState.worldCenterDepth;
-    const next = mergeCameraSettings(this.currentState.cameraSettings, patch, depth);
+    const next = mergeCameraSettings(this.currentState.cameraSettings, patch, depth, this.config.cameraFar);
     this.setState({ cameraSettings: next });
     const camera = this.cameraRef;
     if (!camera) return;

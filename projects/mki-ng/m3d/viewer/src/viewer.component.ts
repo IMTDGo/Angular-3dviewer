@@ -129,6 +129,8 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
   private readonly viewerState = signal<ViewerState>(INITIAL_STATE);
   private readonly initFailure = signal<string | null>(null);
   private readonly lightingState = signal<LightingState | null>(null);
+  private readonly environmentList = signal<EnvironmentOption[]>([]);
+  private readonly lightGroupList = signal<LightGroupOption[]>([]);
   /** Everything the viewer publishes about itself. */
   readonly state = this.viewerState.asReadonly();
   /** Set when the 3D view could not be created, for example without WebGL. */
@@ -183,6 +185,8 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
         if (this.environment) void studio.selectEnvironment(this.environment);
         if (this.lightGroup) void studio.selectLightGroup(this.lightGroup);
         this.lightingState.set(studio.state);
+        this.environmentList.set(studio.environments());
+        this.lightGroupList.set(studio.lightGroups());
         studio.subscribe((state) =>
           this.zone.run(() => {
             this.lightingState.set(state);
@@ -218,7 +222,7 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
     this.viewerCore?.resetView();
   }
 
-  /** Switches to a view preset: top, bottom, left, right, forward or back. */
+  /** Switches to a view preset: top, bottom, left, right, front or back. */
   setViewPreset(preset: ViewPreset): void {
     this.viewerCore?.setViewPreset(preset);
   }
@@ -245,14 +249,14 @@ export class M3dViewerComponent implements AfterViewInit, OnChanges, OnDestroy {
     this.viewerCore?.refreshPartFlags();
   }
 
-  /** The environment presets a menu can offer, in order. */
+  /** The environment presets a menu can offer, in order. Empty before the view exists. */
   environments(): EnvironmentOption[] {
-    return this.studio?.environments() ?? [];
+    return this.environmentList();
   }
 
-  /** The light groups a menu can offer, in order. */
+  /** The light groups a menu can offer, in order. Empty before the view exists. */
   lightGroups(): LightGroupOption[] {
-    return this.studio?.lightGroups() ?? [];
+    return this.lightGroupList();
   }
 
   /** Lights the scene with an environment preset. Resolves to whether it is now in use. */

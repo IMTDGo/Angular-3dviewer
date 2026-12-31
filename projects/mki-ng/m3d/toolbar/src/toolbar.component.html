@@ -1,0 +1,362 @@
+<button
+  type="button"
+  class="m3d-toolbar__tool"
+  data-tool="reset"
+  [disabled]="disabled"
+  [attr.aria-label]="text.resetView"
+  [m3dTooltip]="text.resetView"
+  (click)="resetView.emit()"
+>
+  <m3d-toolbar-icon class="m3d-toolbar__icon" name="reset" />
+</button>
+
+<button
+  type="button"
+  class="m3d-toolbar__tool"
+  data-tool="grid"
+  [disabled]="disabled"
+  [attr.aria-label]="text.grid"
+  [attr.aria-pressed]="gridVisible"
+  [m3dTooltip]="gridVisible ? text.hideGrid : text.showGrid"
+  (click)="gridToggle.emit()"
+>
+  <span class="m3d-toolbar__swap m3d-toolbar__swap--rotate" [class.m3d-toolbar__swap--on]="gridVisible">
+    <m3d-toolbar-icon class="m3d-toolbar__icon m3d-toolbar__swap-on" name="grid" />
+    <m3d-toolbar-icon class="m3d-toolbar__icon m3d-toolbar__swap-off" name="grid-off" />
+  </span>
+</button>
+
+<button
+  type="button"
+  class="m3d-toolbar__tool"
+  data-tool="hide-unselected"
+  [disabled]="disabled"
+  [attr.aria-label]="text.hideUnselected"
+  [attr.aria-pressed]="hideUnselected"
+  [m3dTooltip]="hideUnselected ? text.showAll : text.hideUnselected"
+  (click)="hideUnselectedToggle.emit()"
+>
+  <span class="m3d-toolbar__swap" [class.m3d-toolbar__swap--on]="hideUnselected">
+    <m3d-toolbar-icon class="m3d-toolbar__icon m3d-toolbar__swap-on" name="eye-off" />
+    <m3d-toolbar-icon class="m3d-toolbar__icon m3d-toolbar__swap-off" name="eye" />
+  </span>
+</button>
+
+<button
+  #viewTrigger
+  type="button"
+  class="m3d-toolbar__tool"
+  data-tool="view"
+  data-m3d-trigger="view"
+  aria-haspopup="menu"
+  [disabled]="disabled"
+  [attr.aria-label]="text.view"
+  [attr.aria-expanded]="openOverlay() === 'view'"
+  [m3dTooltip]="text.view"
+  [m3dTooltipDisabled]="openOverlay() === 'view'"
+  (click)="toggle('view', viewTrigger)"
+>
+  <m3d-toolbar-icon class="m3d-toolbar__icon" name="view" />
+</button>
+
+<button
+  #cameraTrigger
+  type="button"
+  class="m3d-toolbar__tool"
+  data-tool="camera"
+  data-m3d-trigger="camera"
+  aria-haspopup="dialog"
+  [disabled]="disabled"
+  [attr.aria-label]="text.camera"
+  [attr.aria-expanded]="openOverlay() === 'camera'"
+  [m3dTooltip]="text.camera"
+  [m3dTooltipDisabled]="openOverlay() === 'camera'"
+  (click)="toggle('camera', cameraTrigger)"
+>
+  <m3d-toolbar-icon class="m3d-toolbar__icon" name="camera" />
+</button>
+
+<button
+  #environmentTrigger
+  type="button"
+  class="m3d-toolbar__tool"
+  data-tool="environment"
+  data-m3d-trigger="environment"
+  aria-haspopup="menu"
+  [disabled]="disabled"
+  [attr.aria-label]="text.environment"
+  [attr.aria-expanded]="openOverlay() === 'environment'"
+  [m3dTooltip]="text.environment"
+  [m3dTooltipDisabled]="openOverlay() === 'environment'"
+  (click)="toggle('environment', environmentTrigger)"
+>
+  <m3d-toolbar-icon class="m3d-toolbar__icon" name="environment" />
+</button>
+
+<button
+  #lightGroupTrigger
+  type="button"
+  class="m3d-toolbar__tool"
+  data-tool="light-group"
+  data-m3d-trigger="lightGroup"
+  aria-haspopup="menu"
+  [disabled]="disabled"
+  [attr.aria-label]="text.lightSet"
+  [attr.aria-expanded]="openOverlay() === 'lightGroup'"
+  [m3dTooltip]="text.lightSet"
+  [m3dTooltipDisabled]="openOverlay() === 'lightGroup'"
+  (click)="toggle('lightGroup', lightGroupTrigger)"
+>
+  <m3d-toolbar-icon class="m3d-toolbar__icon" name="light" />
+</button>
+
+<ng-template #viewMenu>
+  <div
+    class="m3d-toolbar-menu m3d-toolbar-menu--view"
+    role="menu"
+    [attr.aria-label]="text.view"
+    (keydown)="onMenuKeydown($event)"
+  >
+    @for (option of viewOptions; track option.value) {
+      <button
+        type="button"
+        class="m3d-toolbar-menu__item"
+        role="menuitem"
+        tabindex="-1"
+        [attr.data-value]="option.value"
+        (click)="selectViewPreset(option.value)"
+      >
+        <span class="m3d-toolbar-menu__label">{{ option.label }}</span>
+      </button>
+    }
+  </div>
+</ng-template>
+
+<ng-template #environmentMenu>
+  <div
+    class="m3d-toolbar-menu m3d-toolbar-menu--environment"
+    role="menu"
+    [attr.aria-label]="text.environment"
+    (keydown)="onMenuKeydown($event)"
+  >
+    @for (option of environmentOptions; track option.key) {
+      <button
+        type="button"
+        class="m3d-toolbar-menu__item"
+        role="menuitemradio"
+        tabindex="-1"
+        [attr.data-value]="option.key"
+        [attr.aria-checked]="option.key === environment"
+        (click)="selectEnvironment(option.key)"
+      >
+        <m3d-toolbar-icon class="m3d-toolbar-menu__icon" [name]="environmentIcon(option.category)" />
+        <span class="m3d-toolbar-menu__label">{{ option.label }}</span>
+        @if (option.key === environment) {
+          <m3d-toolbar-icon class="m3d-toolbar-menu__check" name="check" />
+        }
+      </button>
+    }
+  </div>
+</ng-template>
+
+<ng-template #lightGroupMenu>
+  <div
+    class="m3d-toolbar-menu m3d-toolbar-menu--light-group"
+    role="menu"
+    [attr.aria-label]="text.lightSet"
+    (keydown)="onMenuKeydown($event)"
+  >
+    @for (option of lightGroupOptions; track option.key) {
+      <button
+        type="button"
+        class="m3d-toolbar-menu__item"
+        role="menuitemradio"
+        tabindex="-1"
+        m3dTooltipPlacement="side"
+        [attr.data-value]="option.key"
+        [attr.aria-checked]="option.key === lightGroup"
+        [attr.aria-description]="option.description || null"
+        [m3dTooltip]="option.description"
+        (click)="selectLightGroup(option.key)"
+      >
+        <m3d-toolbar-icon class="m3d-toolbar-menu__icon" name="light" />
+        <span class="m3d-toolbar-menu__label">{{ option.label }}</span>
+        @if (option.key === lightGroup) {
+          <m3d-toolbar-icon class="m3d-toolbar-menu__check" name="check" />
+        }
+      </button>
+    }
+  </div>
+</ng-template>
+
+<ng-template #cameraPanel>
+  @if (cameraSettings; as lens) {
+    <div class="m3d-camera-panel" role="dialog" [attr.aria-labelledby]="uid + '-camera-title'">
+      <h2 class="m3d-camera-panel__title" [id]="uid + '-camera-title'">{{ text.camera }}</h2>
+
+      <div class="m3d-camera-panel__field">
+        <div class="m3d-camera-panel__row">
+          <label class="m3d-camera-panel__label" [attr.for]="uid + '-focal'">{{ text.focalLength }}</label>
+          <span class="m3d-camera-panel__unit">mm</span>
+        </div>
+        <div class="m3d-camera-panel__row">
+          <input
+            type="range"
+            class="m3d-camera-panel__range"
+            data-field="focalLengthMm"
+            data-control="range"
+            [id]="uid + '-focal'"
+            [attr.aria-label]="text.focalLength + ' (mm)'"
+            [min]="focalRange[0]"
+            [max]="focalRange[1]"
+            [step]="0.1"
+            [value]="fieldText('focalLengthMm', lens)"
+            (input)="onSliderInput($event, 'focalLengthMm')"
+          />
+          <input
+            type="number"
+            class="m3d-camera-panel__number"
+            data-field="focalLengthMm"
+            data-control="number"
+            [attr.aria-label]="text.focalLength + ' (mm)'"
+            [min]="focalRange[0]"
+            [max]="focalRange[1]"
+            [step]="0.1"
+            [value]="fieldText('focalLengthMm', lens)"
+            (input)="onNumberInput($event)"
+            (change)="onNumberChange($event, 'focalLengthMm')"
+            (keydown.enter)="onNumberEnter($event, 'focalLengthMm')"
+            (blur)="onNumberBlur()"
+          />
+        </div>
+      </div>
+
+      <div class="m3d-camera-panel__row">
+        <label class="m3d-camera-panel__label" [attr.for]="uid + '-fit'">{{ text.sensorFit }}</label>
+        <select
+          class="m3d-camera-panel__select"
+          data-field="fitAxis"
+          data-control="select"
+          [id]="uid + '-fit'"
+          [value]="lens.fitAxis"
+          (change)="onFitChange($event)"
+        >
+          <option value="horizontal" [selected]="lens.fitAxis === 'horizontal'">{{ text.fitHorizontal }}</option>
+          <option value="vertical" [selected]="lens.fitAxis === 'vertical'">{{ text.fitVertical }}</option>
+        </select>
+      </div>
+
+      <div class="m3d-camera-panel__row">
+        <label class="m3d-camera-panel__label" data-role="sensor-label" [attr.for]="uid + '-sensor'">
+          {{ lens.fitAxis === 'horizontal' ? text.sensorWidth : text.sensorHeight }}
+        </label>
+        <input
+          type="number"
+          class="m3d-camera-panel__number"
+          data-field="sensorMm"
+          data-control="number"
+          [id]="uid + '-sensor'"
+          [attr.aria-label]="(lens.fitAxis === 'horizontal' ? text.sensorWidth : text.sensorHeight) + ' (mm)'"
+          [min]="sensorRange[0]"
+          [max]="sensorRange[1]"
+          [step]="0.1"
+          [value]="fieldText('sensorMm', lens)"
+          (input)="onNumberInput($event)"
+          (change)="onNumberChange($event, 'sensorMm')"
+          (keydown.enter)="onNumberEnter($event, 'sensorMm')"
+          (blur)="onNumberBlur()"
+        />
+        <span class="m3d-camera-panel__unit">mm</span>
+      </div>
+
+      <hr class="m3d-camera-panel__divider" />
+
+      <label class="m3d-camera-panel__row m3d-camera-panel__row--clickable">
+        <span class="m3d-camera-panel__label m3d-camera-panel__label--strong">{{ text.depthOfField }}</span>
+        <input
+          type="checkbox"
+          role="switch"
+          class="m3d-camera-panel__switch"
+          data-field="dofEnabled"
+          data-control="switch"
+          [checked]="lens.dof.enabled"
+          (change)="onDofToggle($event)"
+        />
+      </label>
+
+      <fieldset class="m3d-camera-panel__group" [disabled]="!lens.dof.enabled">
+        <div class="m3d-camera-panel__field">
+          <div class="m3d-camera-panel__row">
+            <label class="m3d-camera-panel__label" [attr.for]="uid + '-fstop'">{{ text.fStop }}</label>
+          </div>
+          <div class="m3d-camera-panel__row">
+            <input
+              type="range"
+              class="m3d-camera-panel__range"
+              data-field="fNumber"
+              data-control="range"
+              [id]="uid + '-fstop'"
+              [attr.aria-label]="text.fStop"
+              [min]="apertureRange[0]"
+              [max]="apertureRange[1]"
+              [step]="0.1"
+              [value]="fieldText('fNumber', lens)"
+              (input)="onSliderInput($event, 'fNumber')"
+            />
+            <input
+              type="number"
+              class="m3d-camera-panel__number"
+              data-field="fNumber"
+              data-control="number"
+              [attr.aria-label]="text.fStop"
+              [min]="apertureRange[0]"
+              [max]="apertureRange[1]"
+              [step]="0.1"
+              [value]="fieldText('fNumber', lens)"
+              (input)="onNumberInput($event)"
+              (change)="onNumberChange($event, 'fNumber')"
+              (keydown.enter)="onNumberEnter($event, 'fNumber')"
+              (blur)="onNumberBlur()"
+            />
+          </div>
+        </div>
+
+        <label class="m3d-camera-panel__row m3d-camera-panel__row--clickable">
+          <input
+            type="checkbox"
+            class="m3d-camera-panel__checkbox"
+            data-field="focusOnOrigin"
+            data-control="checkbox"
+            [checked]="lens.dof.focusOnOrigin"
+            (change)="onFocusOnOriginToggle($event)"
+          />
+          <span class="m3d-camera-panel__label">{{ text.focusOnSubject }}</span>
+        </label>
+
+        <div class="m3d-camera-panel__row">
+          <label class="m3d-camera-panel__label" [attr.for]="uid + '-focus'">{{ text.focusDistance }}</label>
+          <input
+            type="number"
+            class="m3d-camera-panel__number m3d-camera-panel__number--wide"
+            data-field="focusDistance"
+            data-control="number"
+            [id]="uid + '-focus'"
+            [attr.aria-label]="text.focusDistance + ' (m)'"
+            [min]="settings.focusMinMeters"
+            [max]="focusMaxMeters"
+            [step]="settings.focusStepMeters"
+            [disabled]="lens.dof.focusOnOrigin"
+            [value]="fieldText('focusDistance', lens)"
+            (input)="onNumberInput($event)"
+            (change)="onNumberChange($event, 'focusDistance')"
+            (keydown.enter)="onNumberEnter($event, 'focusDistance')"
+            (blur)="onNumberBlur()"
+          />
+          <span class="m3d-camera-panel__unit">m</span>
+        </div>
+      </fieldset>
+
+      <p class="m3d-camera-panel__hint">{{ text.depthOfFieldHint }}</p>
+    </div>
+  }
+</ng-template>

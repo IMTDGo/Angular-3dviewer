@@ -31,6 +31,18 @@ The `m3d-viewer` component shows one 3D model in a canvas that fills its contain
 - **Layout:** the canvas follows the size of its container.
 - **No backend:** the host page supplies the model. The viewer opens no dialog and calls no server on its own.
 
+### Toolbar
+
+The `m3d-toolbar` component is a bar of seven tools at the bottom of the window.
+
+- **Tools:** reset the view, show or hide the grid, hide the unselected parts, pick a view preset, camera settings, pick an environment, pick a light set.
+- **Stateless:** the toolbar shows what its inputs say and reports what the user asked for. It does not talk to the viewer itself, so it also works with your own state.
+- **Menus:** open above their button, one at a time, and shift sideways where they would leave the window. A click elsewhere closes the menu and still does what it would have done without one: pick a part, orbit the view, open another menu.
+- **Camera panel:** focal length, sensor fit and sensor size change the field of view as you drag. The depth-of-field fields are stored with the camera settings.
+- **Keyboard:** arrow keys, Home and End move through a menu, Enter or Space picks, Escape closes and returns to the button.
+- **Tooltips:** every tool has one, on hover and on keyboard focus.
+- **Narrow windows:** the bar never gets wider than the window; it scrolls sideways instead of squeezing its tools.
+
 ### Material data utilities
 
 `@mki-ng/m3d/data` is plain TypeScript with no DOM, three.js or Angular dependency. It holds a serializable material record (layers, channels, UV settings) and the functions around it: `normalizeRecord` repairs a record and reports every fix, and there are helpers for colors, UV transforms, repeat counts from physical sizes, and reading the DPI of PNG and JPEG files.
@@ -38,6 +50,7 @@ The `m3d-viewer` component shows one 3D model in a canvas that fills its contain
 ## Requirements
 
 - Angular 19.2
+- Angular CDK 19.2, only for the toolbar
 - three.js 0.174.0, pinned to that exact version
 - three-mesh-bvh 0.9.9
 - Node.js 20.11 or later, or 22, for development
@@ -51,7 +64,7 @@ npm install
 npm start
 ```
 
-Open `http://localhost:4200`, then open a model file from your computer or load the built-in sample model. The two menus switch the environment and the lighting.
+Open `http://localhost:4200`, then open a model file from your computer or load the built-in sample model. The toolbar at the bottom switches the view, the camera, the environment and the lighting.
 
 The environment images of the demo are in `projects/demo/public/hdri`. They come from Poly Haven under CC0; [ASSETS.md](ASSETS.md) lists every file with its source.
 
@@ -145,11 +158,11 @@ Get the component with a template reference or `viewChild`.
 | --- | --- |
 | `state()` | A signal with `hasModel`, `loading`, `progress`, `gridVisible`, `hideUnselected`, `cameraSettings`, `worldCenterDepth`, `unitCm`, `scaleFactor` and `millimetersPerUnit`. |
 | `resetView()` | Returns to the pose of the last load. |
-| `setViewPreset(name)` | `'top'`, `'bottom'`, `'left'`, `'right'`, `'forward'` or `'back'`. |
+| `setViewPreset(name)` | `'top'`, `'bottom'`, `'left'`, `'right'`, `'front'` or `'back'`. |
 | `toggleGrid()` | Shows or hides the grid. |
 | `toggleHideUnselected()`, `setHideUnselected(on)` | Hides or shows the parts outside the selection. |
 | `refreshPartFlags()` | Asks `partInteractiveCheck` again, after the data behind it changed. |
-| `updateCameraSettings(patch)` | Changes focal length, sensor size or sensor fit. |
+| `updateCameraSettings(patch)` | Changes focal length, sensor size or sensor fit, and stores the depth-of-field settings. |
 | `setLoading(loading, progress?)` | Shows progress before you have a model to hand over. |
 | `requestRender()` | Asks for a redraw after you changed the scene yourself. |
 | `lighting()` | A signal with the environment and light group in use, whether an image is loading, and whether post-processing is unavailable. |
@@ -267,9 +280,74 @@ if (lighting instanceof StudioLighting) {
 }
 ```
 
+### Toolbar
+
+`m3d-toolbar` and `m3d-viewer` do not know each other. Your template connects them:
+
+```ts
+import { M3dToolbarComponent } from '@mki-ng/m3d/toolbar';
+import { M3dViewerComponent } from '@mki-ng/m3d/viewer';
+
+// In the component: imports: [M3dViewerComponent, M3dToolbarComponent]
+```
+
+```html
+<div style="height: 480px">
+  <m3d-viewer #viewer [model]="model()" [environmentSource]="environmentSource" />
+</div>
+
+<m3d-toolbar
+  [disabled]="!viewer.state().hasModel"
+  [gridVisible]="viewer.state().gridVisible"
+  [hideUnselected]="viewer.state().hideUnselected"
+  [environment]="viewer.lighting()?.environment"
+  [lightGroup]="viewer.lighting()?.lightGroup"
+  [cameraSettings]="viewer.state().cameraSettings"
+  [worldCenterDepth]="viewer.state().worldCenterDepth"
+  [millimetersPerUnit]="viewer.state().millimetersPerUnit"
+  [environments]="viewer.environments()"
+  [lightGroups]="viewer.lightGroups()"
+  (resetView)="viewer.resetView()"
+  (gridToggle)="viewer.toggleGrid()"
+  (hideUnselectedToggle)="viewer.toggleHideUnselected()"
+  (viewPresetSelect)="viewer.setViewPreset($event)"
+  (environmentSelect)="viewer.selectEnvironment($event)"
+  (lightGroupSelect)="viewer.selectLightGroup($event)"
+  (cameraSettingsChange)="viewer.updateCameraSettings($event)"
+/>
+```
+
+The toolbar needs `@angular/cdk` for its menus. It places itself at the bottom center of the window, so it can sit anywhere in your template.
+
+| Input | Default | Purpose |
+| --- | --- | --- |
+| `gridVisible` | `true` | Whether the grid is shown. Decides the icon of the grid tool. |
+| `hideUnselected` | `false` | Whether unselected parts are hidden. Decides the icon of that tool. |
+| `environment` | `'studio'` | Key of the environment in use; it is marked in the menu. |
+| `lightGroup` | `'studio-standard'` | Key of the light set in use; it is marked in the menu. |
+| `cameraSettings` | `null` | What the camera panel shows. The panel does not open while this is `null`. |
+| `worldCenterDepth` | `0` | Distance from the camera to the world origin, shown as the focus distance while the camera focuses on the subject. |
+| `millimetersPerUnit` | `null` | Millimeters per world unit, to show the focus distance in meters. 25 is used when absent. |
+| `disabled` | `false` | Switches all seven tools off and closes an open menu. |
+| `environments` | built-in list | Options of the environment menu: `{ key, label, category }`. |
+| `lightGroups` | built-in list | Options of the light set menu: `{ key, label, description }`. |
+| `labels` | English | Any subset of the texts, to translate or reword them. `DEFAULT_TOOLBAR_LABELS` lists the keys. |
+| `config` | see `DEFAULT_TOOLBAR_CONFIG` | Gap between a menu and its button, its margin to the edge of the window, and the limits of the focus distance field. |
+
+| Output | Payload |
+| --- | --- |
+| `resetView`, `gridToggle`, `hideUnselectedToggle` | None. The toolbar does not flip anything itself; feed the new state back through the inputs. |
+| `viewPresetSelect` | `'top'`, `'bottom'`, `'left'`, `'right'`, `'front'` or `'back'`. |
+| `environmentSelect`, `lightGroupSelect` | The key of the chosen option, also when it is the one in use. |
+| `cameraSettingsChange` | A patch with the one field that changed, for example `{ focalLengthMm: 50 }` or `{ dof: { enabled: true } }`. Sliders report while they move; number boxes on Enter or when they lose focus. |
+
+`openOverlay()` is a signal that tells which menu is open, and `closeOverlay()` closes it.
+
 ### Styling
 
 The empty state reads these CSS variables: `--m3d-viewer-bg`, `--m3d-viewer-fg`, `--m3d-viewer-fg-muted`, `--m3d-viewer-accent`, `--m3d-viewer-accent-fg` and `--m3d-font-family`.
+
+The toolbar reads variables that start with `--m3d-toolbar-`, among them `--m3d-toolbar-bg`, `--m3d-toolbar-fg`, `--m3d-toolbar-surface`, `--m3d-toolbar-selected-bg`, `--m3d-toolbar-info`, `--m3d-toolbar-bottom` and `--m3d-toolbar-layer`, plus `--m3d-tooltip-bg` and `--m3d-tooltip-fg`. Menus, the camera panel and tooltips are drawn in an overlay at the end of the page, outside the toolbar element, so set these variables on `:root` or `body`.
 
 ### More formats
 
@@ -323,11 +401,11 @@ Pass `lighting: null` for a plain scene with two lights and no post-processing.
 ## Known limits
 
 - Compressed glTF (Draco, KTX2, Meshopt) is not supported.
-- There is no ambient occlusion, bloom, depth of field or progressive refinement yet, so shadows keep a narrow edge.
+- There is no ambient occlusion, bloom, depth of field or progressive refinement yet, so shadows keep a narrow edge. The depth-of-field fields of the camera panel are stored but change nothing on screen.
 - The default quality draws at the CSS resolution, also on high-density screens. Set `quality.tier` to `'high'` for up to twice that.
 - Screenshots are not available yet.
 - Animations, skeletons, and the cameras inside a model file are ignored. The outline follows a part's position, not skinning or morph targets.
-- There is no part list, toolbar or material panel yet; selection is driven by clicks in the view or by your own code.
+- There is no part list or material panel yet; selection is driven by clicks in the view or by your own code.
 
 ## Project layout
 
@@ -335,7 +413,8 @@ Pass `lighting: null` for a plain scene with two lights and no post-processing.
 | --- | --- |
 | `projects/mki-ng/m3d/data` | `@mki-ng/m3d/data`: material data utilities, plain TypeScript. |
 | `projects/mki-ng/m3d/engine` | `@mki-ng/m3d/engine`: the viewer core, lighting and rendering, three.js only. |
-| `projects/mki-ng/m3d/viewer` | `@mki-ng/m3d/viewer`: the Angular component. |
+| `projects/mki-ng/m3d/viewer` | `@mki-ng/m3d/viewer`: the viewer component. |
+| `projects/mki-ng/m3d/toolbar` | `@mki-ng/m3d/toolbar`: the toolbar component. |
 | `projects/demo` | The demo application, with its environment images in `public/hdri`. |
 | `ASSETS.md` | Source and license of every third-party file in the repository. |
 | `scripts` | Checks run by the npm scripts below. |

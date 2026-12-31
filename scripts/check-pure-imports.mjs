@@ -12,6 +12,8 @@ const LAYERS = [
     entry: 'viewer',
     allow: ['@angular/core', '@angular/common', '@angular/cdk/', '@mki-ng/m3d/data', '@mki-ng/m3d/engine', 'three', 'three/addons/'],
   },
+  // The toolbar draws no 3D: it takes types and constants from the engine and nothing from three.js.
+  { entry: 'toolbar', allow: ['@angular/core', '@angular/common', '@angular/cdk/', '@mki-ng/m3d/engine'] },
 ];
 const IMPORT = /(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
 

@@ -41,30 +41,6 @@
   cursor: pointer;
 }
 
-.demo-field {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--demo-muted);
-  font-size: 0.8125rem;
-}
-
-.demo-field select {
-  height: 32px;
-  padding: 0 8px;
-  border: 1px solid var(--demo-border);
-  border-radius: 6px;
-  background: var(--demo-control);
-  color: var(--demo-text, inherit);
-  font: inherit;
-  font-size: 0.875rem;
-  cursor: pointer;
-}
-
-.demo-field select[aria-busy='true'] {
-  cursor: progress;
-}
-
 .demo-actions button:hover:not(:disabled) {
   background: var(--demo-control-hover);
 }
