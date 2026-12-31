@@ -65,8 +65,11 @@ function clampFinite(value: unknown, min: number, max: number, fallback: number)
   return Math.min(max, Math.max(min, value));
 }
 
-/** Limits every field to its range; non-finite numbers fall back to the defaults (VW-221). */
-export function clampCameraSettings(settings: CameraSettings): CameraSettings {
+/**
+ * Limits every field to its range; non-finite numbers fall back to the defaults (VW-221). The
+ * manual focus distance stops at `maxFocusDistance`, the far plane of the camera.
+ */
+export function clampCameraSettings(settings: CameraSettings, maxFocusDistance = Infinity): CameraSettings {
   const defaults = DEFAULT_CAMERA_SETTINGS;
   return {
     focalLengthMm: clampFinite(settings.focalLengthMm, FOCAL_LENGTH_RANGE[0], FOCAL_LENGTH_RANGE[1], defaults.focalLengthMm),
@@ -75,7 +78,12 @@ export function clampCameraSettings(settings: CameraSettings): CameraSettings {
     dof: {
       enabled: settings.dof.enabled === true,
       fNumber: clampFinite(settings.dof.fNumber, F_NUMBER_RANGE[0], F_NUMBER_RANGE[1], defaults.dof.fNumber),
-      focusDistance: clampFinite(settings.dof.focusDistance, MIN_FOCUS_DISTANCE, Infinity, defaults.dof.focusDistance),
+      focusDistance: clampFinite(
+        settings.dof.focusDistance,
+        MIN_FOCUS_DISTANCE,
+        Math.max(MIN_FOCUS_DISTANCE, maxFocusDistance),
+        defaults.dof.focusDistance,
+      ),
       focusOnOrigin: settings.dof.focusOnOrigin === true,
     },
   };
@@ -90,6 +98,7 @@ export function mergeCameraSettings(
   current: Readonly<CameraSettings>,
   patch: CameraSettingsPatch,
   worldCenterDepth: number,
+  maxFocusDistance = Infinity,
 ): CameraSettings {
   const merged: CameraSettings = {
     focalLengthMm: patch.focalLengthMm ?? current.focalLengthMm,
@@ -99,7 +108,7 @@ export function mergeCameraSettings(
   };
   const turnedOff = current.dof.focusOnOrigin && merged.dof.focusOnOrigin === false;
   if (turnedOff && patch.dof?.focusDistance === undefined) merged.dof.focusDistance = worldCenterDepth;
-  return clampCameraSettings(merged);
+  return clampCameraSettings(merged, maxFocusDistance);
 }
 
 /** Camera position of the load pose: on a circle around the origin at a fixed height (VW-40). */
@@ -114,8 +123,7 @@ export function worldCenterDepth(position: Vec3Like, direction: Vec3Like): numbe
   return Math.max(-dot, MIN_WORLD_CENTER_DEPTH);
 }
 
-/** Millimeters per world unit for a model's length unit and scale factor (VW-359). */
-export type ViewPreset = 'top' | 'bottom' | 'left' | 'right' | 'forward' | 'back';
+export type ViewPreset = 'top' | 'bottom' | 'left' | 'right' | 'front' | 'back';
 
 /**
  * Camera offset from the orbit target for a view preset; `null` for an unknown name. Top and
@@ -131,7 +139,7 @@ export function viewPresetOffset(preset: string, distance: number, poleOffset: n
       return { x: -distance, y: 0, z: 0 };
     case 'right':
       return { x: distance, y: 0, z: 0 };
-    case 'forward':
+    case 'front':
       return { x: 0, y: 0, z: distance };
     case 'back':
       return { x: 0, y: 0, z: -distance };
@@ -140,6 +148,7 @@ export function viewPresetOffset(preset: string, distance: number, poleOffset: n
   }
 }
 
+/** Millimeters per world unit for a model's length unit and scale factor (VW-359). */
 export function millimetersPerWorldUnit(unitCm: number, scaleFactor: number): number {
   return (unitCm * 10) / scaleFactor;
 }

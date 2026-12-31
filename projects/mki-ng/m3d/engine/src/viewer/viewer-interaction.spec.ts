@@ -23,7 +23,7 @@ function ready(options: ViewerCoreOptions = {}, model: Group = rowModel()): Harn
   const h = createHarness(options);
   h.core.init();
   h.core.setModel(model);
-  h.core.setViewPreset('forward');
+  h.core.setViewPreset('front');
   h.frames.step();
   return h;
 }

@@ -1,0 +1,168 @@
+/* The camera panel. */
+.m3d-camera-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: var(--m3d-toolbar-camera-panel-width, 288px);
+  padding: 16px;
+  accent-color: var(--m3d-toolbar-info, #0ea5e9);
+}
+
+.m3d-camera-panel__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.m3d-camera-panel__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.m3d-camera-panel__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.m3d-camera-panel__row--clickable {
+  cursor: pointer;
+}
+
+.m3d-camera-panel__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.m3d-camera-panel__label--strong {
+  font-weight: 500;
+}
+
+.m3d-camera-panel__unit {
+  flex: 0 0 auto;
+  opacity: 0.6;
+}
+
+.m3d-camera-panel__range {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 16px;
+  margin: 0;
+}
+
+.m3d-camera-panel__number,
+.m3d-camera-panel__select {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--m3d-toolbar-control-border, rgb(255 255 255 / 0.2));
+  border-radius: 4px;
+  background: var(--m3d-toolbar-control-bg, rgb(30, 30, 30));
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+
+.m3d-camera-panel__number {
+  width: 64px;
+}
+
+.m3d-camera-panel__number--wide {
+  width: 80px;
+}
+
+.m3d-camera-panel__select {
+  width: 112px;
+}
+
+.m3d-camera-panel__number:focus-visible,
+.m3d-camera-panel__select:focus-visible,
+.m3d-camera-panel__range:focus-visible,
+.m3d-camera-panel__checkbox:focus-visible,
+.m3d-camera-panel__switch:focus-visible {
+  outline: 2px solid var(--m3d-toolbar-focus, #6cc7e6);
+  outline-offset: 1px;
+}
+
+.m3d-camera-panel__divider {
+  width: 100%;
+  height: 0;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--m3d-toolbar-control-border, rgb(255 255 255 / 0.2));
+}
+
+.m3d-camera-panel__checkbox {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+/* A small switch drawn on a checkbox. */
+.m3d-camera-panel__switch {
+  appearance: none;
+  flex: 0 0 auto;
+  position: relative;
+  width: 28px;
+  height: 16px;
+  margin: 0;
+  border-radius: 8px;
+  background: var(--m3d-toolbar-switch-off, rgb(255 255 255 / 0.25));
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+
+.m3d-camera-panel__switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 150ms ease-out;
+}
+
+.m3d-camera-panel__switch:checked {
+  background: var(--m3d-toolbar-info, #0ea5e9);
+}
+
+.m3d-camera-panel__switch:checked::after {
+  transform: translateX(12px);
+}
+
+.m3d-camera-panel__group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.m3d-camera-panel__group:disabled {
+  opacity: var(--m3d-toolbar-disabled-opacity, 0.4);
+}
+
+.m3d-camera-panel__group:disabled .m3d-camera-panel__row--clickable {
+  cursor: default;
+}
+
+.m3d-camera-panel__hint {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3d-camera-panel__switch,
+  .m3d-camera-panel__switch::after {
+    transition: none;
+  }
+}

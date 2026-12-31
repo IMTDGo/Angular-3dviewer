@@ -20,7 +20,7 @@ The `m3d-viewer` component shows one 3D model in a canvas that fills its contain
 - **Outline:** the active part, the other selected parts and the hovered part each get an outline in their own color, also where other parts cover them.
 - **Hide unselected:** one switch hides every part outside the selection.
 - **Shared selection:** selection lives in a small store that your own panels can read and write; the view follows it.
-- **Materials:** the materials that come with the model are kept. Non-standard ones are converted to a standard PBR material.
+- **Materials:** the materials that come with the model are kept, and each part can be given a material of your own. See [Materials](#materials) below. Non-standard materials of a model are converted to a standard PBR material.
 - **Lighting:** four looks to choose from (standard studio, dark studio, dramatic, clean white). Each one sets the lights, the ground, the shadows, the exposure and the tone curve together.
 - **Environments:** a studio that is generated in code and needs no image file, plus presets that light the scene from an HDR image and show it as the background.
 - **Ground and shadows:** a paper backdrop that fades out, one shadow-casting key light, and a soft contact shadow under the model. With an image environment the ground shows only the shadows.
@@ -31,13 +31,46 @@ The `m3d-viewer` component shows one 3D model in a canvas that fills its contain
 - **Layout:** the canvas follows the size of its container.
 - **No backend:** the host page supplies the model. The viewer opens no dialog and calls no server on its own.
 
-### Material data utilities
+### Toolbar
 
-`@mki-ng/m3d/data` is plain TypeScript with no DOM, three.js or Angular dependency. It holds a serializable material record (layers, channels, UV settings) and the functions around it: `normalizeRecord` repairs a record and reports every fix, and there are helpers for colors, UV transforms, repeat counts from physical sizes, and reading the DPI of PNG and JPEG files.
+The `m3d-toolbar` component is a bar of seven tools at the bottom of the window.
+
+- **Tools:** reset the view, show or hide the grid, hide the unselected parts, pick a view preset, camera settings, pick an environment, pick a light set.
+- **Stateless:** the toolbar shows what its inputs say and reports what the user asked for. It does not talk to the viewer itself, so it also works with your own state.
+- **Menus:** open above their button, one at a time, and shift sideways where they would leave the window. A click elsewhere closes the menu and still does what it would have done without one: pick a part, orbit the view, open another menu.
+- **Camera panel:** focal length, sensor fit and sensor size change the field of view as you drag. The depth-of-field fields are stored with the camera settings.
+- **Keyboard:** arrow keys, Home and End move through a menu, Enter or Space picks, Escape closes and returns to the button.
+- **Tooltips:** every tool has one, on hover and on keyboard focus.
+- **Narrow windows:** the bar never gets wider than the window; it scrolls sideways instead of squeezing its tools.
+
+### Materials
+
+The `MaterialEngine` turns material records, which are plain data, into physically based materials on the parts of the model.
+
+- **Per part:** every part gets a material of its own, also when two parts use the same record. Removing a record puts back the material the part came with.
+- **Channels:** base color, normal, roughness, metalness, ambient occlusion, height, opacity, transmission, index of refraction, sheen, clearcoat and anisotropy. Each one is a number, a color, a texture, or a number and a texture together.
+- **Tinting:** a base color texture is shown as it is, or, when the record says so, turned into grayscale and colored with the base color. Uneven lighting in the photo is evened out first, so one texture serves every colorway.
+- **Glass and fading:** an index of refraction above 1 makes a part refract what is behind it; otherwise opacity fades it. Opacity can come from a texture, for example for perforations.
+- **Real lengths:** height and glass thickness are given in centimeters and converted with the unit of the model and the scale of the part.
+- **Texture placement:** offset, repeat and rotation, shared by all textures of a record.
+- **Textures from anywhere:** a URL, a data URL, a `File` or `Blob`, an image, canvas or bitmap in memory, a function that produces one of these, or a key that your own code resolves.
+- **Shared textures:** an image is downloaded and uploaded once however many parts use it, and freed when the last one lets go.
+- **Stays responsive:** a part shows its colors and numbers at once and its textures as they arrive. Parts are done a few per frame and downloads a few at a time.
+- **Progress and failures:** the engine reports whether materials are still loading, how far the textures are, and which textures failed. A failed texture leaves its part usable.
+- **Outlives the view:** what was assigned is kept when the viewer is destroyed, and shown again on the next model with the same parts.
+- **Brushed surfaces:** parts with anisotropy get tangents that run around the vertical axis, and lose them again when they no longer need them.
+
+### Plain TypeScript utilities
+
+`@mki-ng/m3d/data` and `@mki-ng/m3d/seamless` have no DOM, three.js or Angular dependency.
+
+- `data` holds a serializable material record (layers, channels, UV settings) and the functions around it: `normalizeRecord` repairs a record and reports every fix, and there are helpers for colors, UV transforms, repeat counts from physical sizes, and reading the DPI of PNG and JPEG files.
+- `seamless` works on pixel buffers: `delight` evens out the lighting of a photographed texture, and `toGrayscale` turns a texture into the grayscale that tinting uses.
 
 ## Requirements
 
 - Angular 19.2
+- Angular CDK 19.2, only for the toolbar
 - three.js 0.174.0, pinned to that exact version
 - three-mesh-bvh 0.9.9
 - Node.js 20.11 or later, or 22, for development
@@ -51,7 +84,9 @@ npm install
 npm start
 ```
 
-Open `http://localhost:4200` , then open a model file from your computer or load the built-in sample model. The two menus switch the environment and the lighting.
+Open `http://localhost:4200`, then open a model file from your computer or load the built-in sample model. The toolbar at the bottom switches the view, the camera, the environment and the lighting.
+
+Once a model is loaded, a row of sample materials appears: lacquer, a tinted weave, a checker, brushed steel, glass and a perforated sheet. A click gives the material to the selected parts, or to every part when nothing is selected. Their textures are drawn in code, so the demo ships no image for them.
 
 The environment images of the demo are in `projects/demo/public/hdri`. They come from Poly Haven under CC0; [ASSETS.md](ASSETS.md) lists every file with its source.
 
@@ -121,6 +156,7 @@ The viewer takes the size of its container, so give the container a height.
 | `environment` | Key of the environment preset, for example `'studio'` or `'sunset'`. |
 | `lightGroup` | Key of the light group: `'studio-standard'`, `'studio-dark'`, `'dramatic'` or `'clean-white'`. |
 | `environmentSource` | Where environment images come from, read once. See [Lighting and environments](#lighting-and-environments). |
+| `materialEngine` | A `MaterialEngine` that gives parts their materials, read once. See [Give parts a material](#give-parts-a-material). |
 | `emptyTitle`, `emptyDescription`, `emptyActionLabel` | Texts shown while there is no model. |
 
 ### Outputs
@@ -145,11 +181,11 @@ Get the component with a template reference or `viewChild`.
 | --- | --- |
 | `state()` | A signal with `hasModel`, `loading`, `progress`, `gridVisible`, `hideUnselected`, `cameraSettings`, `worldCenterDepth`, `unitCm`, `scaleFactor` and `millimetersPerUnit`. |
 | `resetView()` | Returns to the pose of the last load. |
-| `setViewPreset(name)` | `'top'`, `'bottom'`, `'left'`, `'right'`, `'forward'` or `'back'`. |
+| `setViewPreset(name)` | `'top'`, `'bottom'`, `'left'`, `'right'`, `'front'` or `'back'`. |
 | `toggleGrid()` | Shows or hides the grid. |
 | `toggleHideUnselected()`, `setHideUnselected(on)` | Hides or shows the parts outside the selection. |
 | `refreshPartFlags()` | Asks `partInteractiveCheck` again, after the data behind it changed. |
-| `updateCameraSettings(patch)` | Changes focal length, sensor size or sensor fit. |
+| `updateCameraSettings(patch)` | Changes focal length, sensor size or sensor fit, and stores the depth-of-field settings. |
 | `setLoading(loading, progress?)` | Shows progress before you have a model to hand over. |
 | `requestRender()` | Asks for a redraw after you changed the scene yourself. |
 | `lighting()` | A signal with the environment and light group in use, whether an image is loading, and whether post-processing is unavailable. |
@@ -267,9 +303,168 @@ if (lighting instanceof StudioLighting) {
 }
 ```
 
+### Toolbar
+
+`m3d-toolbar` and `m3d-viewer` do not know each other. Your template connects them:
+
+```ts
+import { M3dToolbarComponent } from '@mki-ng/m3d/toolbar';
+import { M3dViewerComponent } from '@mki-ng/m3d/viewer';
+
+// In the component: imports: [M3dViewerComponent, M3dToolbarComponent]
+```
+
+```html
+<div style="height: 480px">
+  <m3d-viewer #viewer [model]="model()" [environmentSource]="environmentSource" />
+</div>
+
+<m3d-toolbar
+  [disabled]="!viewer.state().hasModel"
+  [gridVisible]="viewer.state().gridVisible"
+  [hideUnselected]="viewer.state().hideUnselected"
+  [environment]="viewer.lighting()?.environment"
+  [lightGroup]="viewer.lighting()?.lightGroup"
+  [cameraSettings]="viewer.state().cameraSettings"
+  [worldCenterDepth]="viewer.state().worldCenterDepth"
+  [millimetersPerUnit]="viewer.state().millimetersPerUnit"
+  [environments]="viewer.environments()"
+  [lightGroups]="viewer.lightGroups()"
+  (resetView)="viewer.resetView()"
+  (gridToggle)="viewer.toggleGrid()"
+  (hideUnselectedToggle)="viewer.toggleHideUnselected()"
+  (viewPresetSelect)="viewer.setViewPreset($event)"
+  (environmentSelect)="viewer.selectEnvironment($event)"
+  (lightGroupSelect)="viewer.selectLightGroup($event)"
+  (cameraSettingsChange)="viewer.updateCameraSettings($event)"
+/>
+```
+
+The toolbar needs `@angular/cdk` for its menus. It places itself at the bottom center of the window, so it can sit anywhere in your template.
+
+| Input | Default | Purpose |
+| --- | --- | --- |
+| `gridVisible` | `true` | Whether the grid is shown. Decides the icon of the grid tool. |
+| `hideUnselected` | `false` | Whether unselected parts are hidden. Decides the icon of that tool. |
+| `environment` | `'studio'` | Key of the environment in use; it is marked in the menu. |
+| `lightGroup` | `'studio-standard'` | Key of the light set in use; it is marked in the menu. |
+| `cameraSettings` | `null` | What the camera panel shows. The panel does not open while this is `null`. |
+| `worldCenterDepth` | `0` | Distance from the camera to the world origin, shown as the focus distance while the camera focuses on the subject. |
+| `millimetersPerUnit` | `null` | Millimeters per world unit, to show the focus distance in meters. 25 is used when absent. |
+| `disabled` | `false` | Switches all seven tools off and closes an open menu. |
+| `environments` | built-in list | Options of the environment menu: `{ key, label, category }`. |
+| `lightGroups` | built-in list | Options of the light set menu: `{ key, label, description }`. |
+| `labels` | English | Any subset of the texts, to translate or reword them. `DEFAULT_TOOLBAR_LABELS` lists the keys. |
+| `config` | see `DEFAULT_TOOLBAR_CONFIG` | Gap between a menu and its button, its margin to the edge of the window, and the limits of the focus distance field. |
+
+| Output | Payload |
+| --- | --- |
+| `resetView`, `gridToggle`, `hideUnselectedToggle` | None. The toolbar does not flip anything itself; feed the new state back through the inputs. |
+| `viewPresetSelect` | `'top'`, `'bottom'`, `'left'`, `'right'`, `'front'` or `'back'`. |
+| `environmentSelect`, `lightGroupSelect` | The key of the chosen option, also when it is the one in use. |
+| `cameraSettingsChange` | A patch with the one field that changed, for example `{ focalLengthMm: 50 }` or `{ dof: { enabled: true } }`. Sliders report while they move; number boxes on Enter or when they lose focus. |
+
+`openOverlay()` is a signal that tells which menu is open, and `closeOverlay()` closes it.
+
+### Give parts a material
+
+Create one `MaterialEngine`, hand it to the viewer, and give it records:
+
+```ts
+import { createBlankLayer, type MaterialRecord } from '@mki-ng/m3d/data';
+import { MaterialEngine } from '@mki-ng/m3d/engine';
+
+const materials = new MaterialEngine();
+
+const leather: MaterialRecord = {
+  version: 1,
+  layers: [
+    {
+      ...createBlankLayer('base'),
+      channels: {
+        baseColor: { color: '#7a4a2b', texture: 'textures/leather-color.jpg' },
+        normal: { value: 1, texture: 'textures/leather-normal.jpg' },
+        roughness: { value: 0.7 },
+      },
+    },
+  ],
+};
+
+// Resolves when every part has its material. Textures keep arriving after that.
+const result = await materials.applyRecords([{ partKey: 'Seat', recordId: 'leather', record: leather }]);
+console.log(result.applied, result.skipped, result.failed);
+
+await materials.whenIdle(); // every texture arrived or failed
+materials.removePartMaterial('Seat'); // back to the material the model came with
+```
+
+```html
+<m3d-viewer [model]="model" [materialEngine]="materials" />
+```
+
+Part keys are the ones the viewer reports in `modelLoad`. A record for a part the model does not have is skipped and listed in `skipped`.
+
+**Records are data.** A record can be stored as JSON and applied again later. `normalizeRecord` from `@mki-ng/m3d/data` repairs a record that comes from outside. A texture in a record is one of these:
+
+| Texture | Example |
+| --- | --- |
+| A URL or data URL | `'textures/oak.jpg'` |
+| A key that your code resolves | `{ key: 'oak-color' }`, with a `textureSource` given to the engine |
+| An object in memory | a `File`, `Blob`, image, canvas or `ImageBitmap` |
+| A function | `() => fetchTheImage()`, called when the texture is first needed |
+
+Textures are requested in cross-origin mode, because tinting has to read their pixels. An image on another origin therefore needs CORS headers, or it does not load.
+
+**Channels of a layer:**
+
+| Channel | Value | Texture |
+| --- | --- | --- |
+| `baseColor` | `color`, a hex string | yes |
+| `normal` | strength | yes |
+| `roughness`, `metalness` | 0 to 1 | yes |
+| `occlusion` | strength | yes |
+| `height` | displacement in centimeters | yes |
+| `opacity` | 0 to 1 | yes |
+| `transmission` | 0 to 1 | yes |
+| `ior` | 1 to 2.333; above 1.001 the part refracts | no |
+| `sheen` (with a `color`), `sheenRoughness` | 0 to 1 | no |
+| `clearcoat`, `clearcoatRoughness` | 0 to 1 | no |
+| `anisotropy`, `anisotropyRotation` | 0 to 1; the rotation is in turns | no |
+
+A channel with a texture multiplies the texture by its value, so a value of 0 hides the texture. Set `grayscaleTint: true` on the layer to color a base color texture with `baseColor.color`. The layer's `uv` holds offset, repeat and rotation in degrees.
+
+**What the engine reports:**
+
+```ts
+materials.loadingState.subscribe(({ loading, progress }) => showSpinner(loading, progress));
+materials.failedTextures.subscribe((failures) => console.table(failures));
+materials.snapshots.subscribe((assignments) => save(assignments));
+```
+
+Each of the three also has a `value` to read at any time. `progress` is a whole percent, or `null` when no textures are expected. The engine calls these from animation frames and downloads; in an Angular component, set your signals inside `NgZone.run`.
+
+**Saved assignments.** `loadAssignments(list)` takes everything that was saved for a model and replaces what the engine holds. It may be called before or after the model is loaded. Pass `{ requestedAt }` with the time the list was requested, and a material the user applied in the meantime is not overwritten by the older list. Use `externalLoadStarted()` and `externalLoadEnded()` around your own request so that `loadingState` covers it.
+
+**Options** of `new MaterialEngine({ ... })`:
+
+| Option | Purpose |
+| --- | --- |
+| `textureSource` | Resolves `{ key }` references to an image, a file or a URL. Set `expires: true` on it when its URLs stop working after a while; a failed download is then resolved once more. |
+| `textureKey` | Gives a texture reference a cache key of your choosing. |
+| `resolvePartKey` | Finds the part of a saved assignment that has no part key. |
+| `log` | Receives every skipped, dropped or degraded step. Defaults to the console. |
+| `config.readOnly` | Refuses every change. |
+| `config.textureConcurrency` | Downloads under way at one time, 4 by default. |
+| `config.partsPerFrame` | Parts that get their material in one frame, 3 by default. |
+| `config.textureCrossOrigin` | Cross-origin mode of texture downloads, `'anonymous'` by default. |
+
+The engine does not belong to the viewer. One engine can serve a viewer that is destroyed and created again: the next model with the same part keys gets its materials back without any call from you. `clearAll()` forgets everything, for example when another product is opened.
+
 ### Styling
 
 The empty state reads these CSS variables: `--m3d-viewer-bg`, `--m3d-viewer-fg`, `--m3d-viewer-fg-muted`, `--m3d-viewer-accent`, `--m3d-viewer-accent-fg` and `--m3d-font-family`.
+
+The toolbar reads variables that start with `--m3d-toolbar-`, among them `--m3d-toolbar-bg`, `--m3d-toolbar-fg`, `--m3d-toolbar-surface`, `--m3d-toolbar-selected-bg`, `--m3d-toolbar-info`, `--m3d-toolbar-bottom` and `--m3d-toolbar-layer`, plus `--m3d-tooltip-bg` and `--m3d-tooltip-fg`. Menus, the camera panel and tooltips are drawn in an overlay at the end of the page, outside the toolbar element, so set these variables on `:root` or `body`.
 
 ### More formats
 
@@ -320,22 +515,38 @@ await lighting.selectEnvironment('sunset');
 
 Pass `lighting: null` for a plain scene with two lights and no post-processing.
 
+A `MaterialEngine` is handed over the same way:
+
+```ts
+import { MaterialEngine, ViewerCore } from '@mki-ng/m3d/engine';
+
+const materials = new MaterialEngine();
+const viewer = new ViewerCore(document.querySelector<HTMLElement>('#stage')!, { materialEngine: materials });
+```
+
+The parts of the engine can be used on their own as well: `buildMaterial(record)` returns a three.js material with its numbers set and the list of textures it still needs, `loadMaterialTextures` loads those, and `TextureCache` shares images between materials.
+
 ## Known limits
 
 - Compressed glTF (Draco, KTX2, Meshopt) is not supported.
-- There is no ambient occlusion, bloom, depth of field or progressive refinement yet, so shadows keep a narrow edge.
+- There is no ambient occlusion, bloom, depth of field or progressive refinement yet, so shadows keep a narrow edge. The depth-of-field fields of the camera panel are stored but change nothing on screen.
 - The default quality draws at the CSS resolution, also on high-density screens. Set `quality.tier` to `'high'` for up to twice that.
 - Screenshots are not available yet.
 - Animations, skeletons, and the cameras inside a model file are ignored. The outline follows a part's position, not skinning or morph targets.
-- There is no part list, toolbar or material panel yet; selection is driven by clicks in the view or by your own code.
+- There is no part list or material panel yet; selection is driven by clicks in the view or by your own code, and materials are assigned from code.
+- A material record is applied with its first layer only. Further layers are ignored.
+- A mesh that uses several materials is one part: a record replaces all of them.
+- Height moves vertices, so it needs a mesh with enough of them, and it opens gaps along hard edges.
 
 ## Project layout
 
 | Path | Contents |
 | --- | --- |
 | `projects/mki-ng/m3d/data` | `@mki-ng/m3d/data`: material data utilities, plain TypeScript. |
-| `projects/mki-ng/m3d/engine` | `@mki-ng/m3d/engine`: the viewer core, lighting and rendering, three.js only. |
-| `projects/mki-ng/m3d/viewer` | `@mki-ng/m3d/viewer`: the Angular component. |
+| `projects/mki-ng/m3d/seamless` | `@mki-ng/m3d/seamless`: texture pixel processing, plain TypeScript. |
+| `projects/mki-ng/m3d/engine` | `@mki-ng/m3d/engine`: the viewer core, lighting and rendering, and the material engine, three.js only. |
+| `projects/mki-ng/m3d/viewer` | `@mki-ng/m3d/viewer`: the viewer component. |
+| `projects/mki-ng/m3d/toolbar` | `@mki-ng/m3d/toolbar`: the toolbar component. |
 | `projects/demo` | The demo application, with its environment images in `public/hdri`. |
 | `ASSETS.md` | Source and license of every third-party file in the repository. |
 | `scripts` | Checks run by the npm scripts below. |

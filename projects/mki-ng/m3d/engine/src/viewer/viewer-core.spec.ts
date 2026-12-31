@@ -334,7 +334,7 @@ describe('ViewerCore', () => {
         bottom: [1, -10, 3.001],
         left: [-11, 2, 3],
         right: [13, 2, 3],
-        forward: [1, 2, 15],
+        front: [1, 2, 15],
         back: [1, 2, -9],
       };
       for (const [preset, position] of Object.entries(expected)) {
@@ -390,6 +390,9 @@ describe('ViewerCore', () => {
       core.updateCameraSettings({ fitAxis: 'horizontal' });
       expect(core.camera!.aspect).toBe(2);
       expect(core.camera!.fov).toBeCloseTo(12.8, 1);
+      // The manual focus distance stops at the far plane.
+      core.updateCameraSettings({ dof: { focusDistance: 5000 } });
+      expect(core.state.cameraSettings.dof.focusDistance).toBe(1000);
     });
 
     it('VW-224 before the camera exists a lens update only changes the values', () => {

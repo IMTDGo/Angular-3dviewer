@@ -1,4 +1,13 @@
-import { AmbientLight, DirectionalLight, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import {
+  AmbientLight,
+  DirectionalLight,
+  type Material,
+  type Object3D,
+  type PerspectiveCamera,
+  type Scene,
+  type Texture,
+  type WebGLRenderer,
+} from 'three';
 import type { CameraSettings } from './camera-math';
 import { INITIAL_MODEL_METRICS, measureModel, type ModelMetrics } from './model-measure';
 
@@ -69,6 +78,21 @@ export interface RenderPipeline {
   dispose(): void;
 }
 
+/**
+ * What the material engine tells the render pipeline, which keeps its own adjustments on every
+ * material in step.
+ */
+export interface MaterialHandOff {
+  /** New materials were put on a part or a subtree. */
+  materialMounted(target: Object3D): void;
+  /** The numbers of a material were written in place; they are raw, without any adjustment. */
+  materialRewritten(material: Material): void;
+  /** Textures were put on a material; its numbers are as they were. */
+  texturesChanged(material: Material): void;
+  /** The material is about to be freed. */
+  materialReleased(material: Material): void;
+}
+
 /** What the viewer hands to its lighting when the scene exists. */
 export interface LightingContext {
   renderer: ViewerRenderer;
@@ -87,6 +111,8 @@ export interface LightingContext {
 export interface ViewerLighting {
   readonly rig: LightRig;
   readonly pipeline: RenderPipeline;
+  /** Where material changes are reported, when the lighting adjusts materials. */
+  readonly surface?: MaterialHandOff;
   init(context: LightingContext): void;
   /** The model is in the scene. Returns its measurements. */
   modelReady(root: Object3D): ModelMetrics;
@@ -176,10 +202,30 @@ export class BasicRenderPipeline implements RenderPipeline {
   }
 }
 
-/** The material engine as the viewer sees it. All of it is optional until that engine exists. */
+/** What the viewer gives the material engine once the scene exists. */
+export interface MaterialViewLink {
+  /** Where material changes are reported; `null` when nothing adjusts materials. */
+  surface: MaterialHandOff | null;
+  /** The look of a part changed: shadows are drawn again, then the frame. */
+  appearanceChanged(): void;
+  /** A material being edited changed in a way that leaves shadows as they are: only a redraw. */
+  previewChanged(): void;
+}
+
+/** The material engine as the viewer sees it. Every member is optional. */
 export interface MaterialEngineHooks {
+  /** The scene exists. Called once per view, before any model is registered. */
+  attachView?(link: MaterialViewLink): void;
+  /** The view is going away. */
+  detachView?(): void;
   registerModel?(root: Object3D, info: { unitCm: number }): void;
+  /** The model is about to be released. Called before its resources are freed. */
   sceneWillUnload?(): void;
+  /**
+   * Takes back a texture of a model that is being released. Returns true when the texture was
+   * the engine's; the viewer frees every other texture itself.
+   */
+  releaseTexture?(texture: Texture): boolean;
   /** Receives the renderer's maximum anisotropy once, right after the renderer is created. */
   setMaxAnisotropy?(value: number): void;
   /** Whether a material is still loading. While it is, the active part cannot change. */

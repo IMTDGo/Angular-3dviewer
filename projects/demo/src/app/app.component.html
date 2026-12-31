@@ -3,54 +3,29 @@
   <div class="demo-actions">
     <button type="button" (click)="fileInput.click()">Open file…</button>
     <button type="button" (click)="loadSample()">Sample model</button>
-    <button type="button" [disabled]="!viewer.state().hasModel" (click)="viewer.toggleGrid()">
-      Grid {{ viewer.state().gridVisible ? 'on' : 'off' }}
-    </button>
-    <button type="button" [disabled]="!viewer.state().hasModel" (click)="viewer.resetView()">Reset view</button>
-    <button type="button" [disabled]="!viewer.state().hasModel" (click)="viewer.toggleHideUnselected()">
-      Hide unselected {{ viewer.state().hideUnselected ? 'on' : 'off' }}
-    </button>
     <button type="button" [disabled]="!viewer.state().hasModel && !viewer.state().loading" (click)="clear()">
       Clear
     </button>
   </div>
-  @if (viewer.lighting(); as lighting) {
-    <div class="demo-actions">
-      <label class="demo-field">
-        <span>Environment</span>
-        <select
-          #environmentSelect
-          aria-label="Environment"
-          [attr.aria-busy]="lighting.environmentLoading"
-          (change)="error.set(null); viewer.selectEnvironment(environmentSelect.value)"
-        >
-          @for (option of viewer.environments(); track option.key) {
-            <option [value]="option.key" [selected]="option.key === lighting.environment">{{ option.label }}</option>
-          }
-        </select>
-      </label>
-      <label class="demo-field">
-        <span>Lighting</span>
-        <select #lightGroupSelect aria-label="Lighting" (change)="viewer.selectLightGroup(lightGroupSelect.value)">
-          @for (option of viewer.lightGroups(); track option.key) {
-            <option [value]="option.key" [selected]="option.key === lighting.lightGroup" [title]="option.description">
-              {{ option.label }}
-            </option>
-          }
-        </select>
-      </label>
-      @if (lighting.environmentLoading) {
-        <span class="demo-hint" role="status">Loading environment…</span>
-      }
-    </div>
-  }
   <p class="demo-status" aria-live="polite">
     @if (error(); as message) {
       <span class="demo-error">{{ message }}</span>
     } @else {
       {{ status() }}
-      @if (picked(); as text) {
-        <span class="demo-picked">{{ text }}</span>
+      @if (materialLoading().loading) {
+        <span class="demo-hint" role="status">
+          Loading materials{{ materialLoading().progress === null ? '…' : ' ' + materialLoading().progress + '%' }}
+        </span>
+      }
+      @if (failedTextures() > 0) {
+        <span class="demo-error demo-hint">
+          {{ failedTextures() }} {{ failedTextures() === 1 ? 'texture' : 'textures' }} failed to load
+        </span>
+      }
+      @if (viewer.lighting()?.environmentLoading) {
+        <span class="demo-hint" role="status">Loading environment…</span>
+      } @else if (picked()) {
+        <span class="demo-picked">{{ picked() }}</span>
       } @else if (viewer.state().hasModel) {
         <span class="demo-hint">Click a part to select it. Shift-click adds, Ctrl-click removes.</span>
       }
@@ -64,6 +39,20 @@
     aria-label="Model file"
     (change)="onFileSelected(fileInput)"
   />
+  @if (viewer.state().hasModel) {
+    <div class="demo-materials" role="group" aria-label="Sample materials">
+      <span class="demo-materials-label">
+        Material for <strong>{{ targetLabel() }}</strong>
+      </span>
+      @for (sample of sampleMaterials; track sample.id) {
+        <button type="button" class="demo-material" (click)="applyMaterial(sample)">
+          <span class="demo-swatch" [style.background]="sample.swatch" aria-hidden="true"></span>
+          {{ sample.label }}
+        </button>
+      }
+      <button type="button" class="demo-material" [disabled]="!canRemove()" (click)="removeMaterial()">Remove</button>
+    </div>
+  }
 </header>
 
 <main class="demo-stage">
@@ -73,6 +62,7 @@
     [selection]="selection"
     [panels]="panels"
     [environmentSource]="environmentSource"
+    [materialEngine]="materials"
     emptyDescription="Open a GLB, glTF, FBX or OBJ file from your computer, or try the sample model."
     emptyActionLabel="Open file…"
     (modelRequest)="fileInput.click()"
@@ -82,3 +72,23 @@
     (selectionChange)="onSelection($event)"
   />
 </main>
+
+<m3d-toolbar
+  [disabled]="!viewer.state().hasModel"
+  [gridVisible]="viewer.state().gridVisible"
+  [hideUnselected]="viewer.state().hideUnselected"
+  [environment]="viewer.lighting()?.environment"
+  [lightGroup]="viewer.lighting()?.lightGroup"
+  [cameraSettings]="viewer.state().cameraSettings"
+  [worldCenterDepth]="viewer.state().worldCenterDepth"
+  [millimetersPerUnit]="viewer.state().millimetersPerUnit"
+  [environments]="viewer.environments()"
+  [lightGroups]="viewer.lightGroups()"
+  (resetView)="viewer.resetView()"
+  (gridToggle)="viewer.toggleGrid()"
+  (hideUnselectedToggle)="viewer.toggleHideUnselected()"
+  (viewPresetSelect)="viewer.setViewPreset($event)"
+  (environmentSelect)="error.set(null); viewer.selectEnvironment($event)"
+  (lightGroupSelect)="viewer.selectLightGroup($event)"
+  (cameraSettingsChange)="viewer.updateCameraSettings($event)"
+/>

@@ -1,0 +1,101 @@
+/*
+ * The bar itself. Menus and the camera panel are drawn in the overlay container of the page, so
+ * the variables they read have to be set on `:root` (or `body`), not on the toolbar element.
+ */
+:host {
+  position: fixed;
+  left: 50%;
+  bottom: var(--m3d-toolbar-bottom, 16px);
+  z-index: var(--m3d-toolbar-layer, 10);
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--m3d-toolbar-gap, 16px);
+  max-width: calc(100vw - var(--m3d-toolbar-viewport-margin, 32px));
+  padding: var(--m3d-toolbar-padding, 8px);
+  overflow-x: auto;
+  border-radius: var(--m3d-toolbar-radius, 8px);
+  background: var(--m3d-toolbar-bg, rgb(35, 35, 35));
+  color: var(--m3d-toolbar-fg, #e3e3e3);
+  box-shadow: var(--m3d-toolbar-shadow, 0 4px 14px rgb(0 0 0 / 0.4));
+  font-family: var(--m3d-font-family, system-ui, -apple-system, 'Segoe UI', sans-serif);
+}
+
+.m3d-toolbar__tool {
+  flex: 0 0 auto;
+  display: inline-flex;
+  margin: 0;
+  padding: var(--m3d-toolbar-tool-padding, 8px);
+  border: 0;
+  border-radius: var(--m3d-toolbar-tool-radius, 4px);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.m3d-toolbar__tool:hover:not(:disabled) {
+  background: var(--m3d-toolbar-tool-hover-bg, rgb(64, 64, 64));
+}
+
+.m3d-toolbar__tool:focus-visible {
+  outline: 2px solid var(--m3d-toolbar-focus, #6cc7e6);
+  outline-offset: -2px;
+}
+
+.m3d-toolbar__tool:disabled {
+  opacity: var(--m3d-toolbar-disabled-opacity, 0.4);
+  cursor: default;
+}
+
+.m3d-toolbar__icon {
+  width: var(--m3d-toolbar-icon-size, 20px);
+  height: var(--m3d-toolbar-icon-size, 20px);
+}
+
+/* Two icons on the same spot; the state decides which one shows. */
+.m3d-toolbar__swap {
+  display: inline-grid;
+}
+
+.m3d-toolbar__swap > * {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--m3d-toolbar-toggle-duration, 200ms) cubic-bezier(0, 0, 0.2, 1),
+    transform var(--m3d-toolbar-toggle-duration, 200ms) cubic-bezier(0, 0, 0.2, 1);
+}
+
+.m3d-toolbar__swap-on {
+  opacity: 0;
+}
+
+.m3d-toolbar__swap-off {
+  opacity: 1;
+}
+
+.m3d-toolbar__swap--on > .m3d-toolbar__swap-on {
+  opacity: 1;
+}
+
+.m3d-toolbar__swap--on > .m3d-toolbar__swap-off {
+  opacity: 0;
+}
+
+.m3d-toolbar__swap--rotate > .m3d-toolbar__swap-on {
+  transform: rotate(var(--m3d-toolbar-toggle-rotate, 45deg));
+}
+
+.m3d-toolbar__swap--rotate.m3d-toolbar__swap--on > .m3d-toolbar__swap-on {
+  transform: rotate(0deg);
+}
+
+.m3d-toolbar__swap--rotate.m3d-toolbar__swap--on > .m3d-toolbar__swap-off {
+  transform: rotate(calc(-1 * var(--m3d-toolbar-toggle-rotate, 45deg)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3d-toolbar__swap > * {
+    transition: none;
+  }
+}

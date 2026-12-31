@@ -1,0 +1,79 @@
+/*
+ * Menus, and the surface they share with the camera panel. Both are drawn in the overlay
+ * container of the page.
+ */
+.m3d-toolbar-menu,
+.m3d-camera-panel {
+  box-sizing: border-box;
+  border-radius: var(--m3d-panel-radius, 8px);
+  background: var(--m3d-toolbar-surface, rgb(43, 43, 43));
+  color: var(--m3d-toolbar-surface-fg, #e3e3e3);
+  box-shadow: var(--m3d-panel-shadow, 0 8px 24px rgb(0 0 0 / 0.45));
+  font-family: var(--m3d-font-family, system-ui, -apple-system, 'Segoe UI', sans-serif);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.m3d-toolbar-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+}
+
+.m3d-toolbar-menu--view {
+  width: var(--m3d-toolbar-view-menu-width, 112px);
+}
+
+.m3d-toolbar-menu--environment {
+  width: var(--m3d-toolbar-environment-menu-width, 176px);
+}
+
+.m3d-toolbar-menu--light-group {
+  width: var(--m3d-toolbar-light-set-menu-width, 192px);
+}
+
+.m3d-toolbar-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.m3d-toolbar-menu__item:hover {
+  background: var(--m3d-toolbar-item-hover-bg, rgb(255 255 255 / 0.08));
+}
+
+.m3d-toolbar-menu__item:focus-visible {
+  outline: 2px solid var(--m3d-toolbar-focus, #6cc7e6);
+  outline-offset: -2px;
+}
+
+.m3d-toolbar-menu__item[aria-checked='true'] {
+  background: var(--m3d-toolbar-selected-bg, #0092b8);
+  color: var(--m3d-toolbar-selected-fg, #ffffff);
+}
+
+.m3d-toolbar-menu__icon {
+  width: var(--m3d-toolbar-item-icon-size, 16px);
+  height: var(--m3d-toolbar-item-icon-size, 16px);
+}
+
+.m3d-toolbar-menu__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.m3d-toolbar-menu__check {
+  width: 14px;
+  height: 14px;
+}
